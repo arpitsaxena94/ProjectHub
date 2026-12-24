@@ -60,6 +60,7 @@ await pool.query(`create table if not exists project_members (
 await pool.query('alter table project_members add column if not exists user_id text');
 await pool.query('alter table project_members add column if not exists invite_token_hash text');
 await pool.query('alter table project_members add column if not exists invite_expires_at timestamptz');
+await pool.query('create table if not exists project_notification_reads (user_id text not null, activity_id uuid not null references project_activity(id) on delete cascade, read_at timestamptz not null default now(), primary key(user_id,activity_id))');
 
 async function projectRole(projectId,userId) {
  const q=await pool.query(`select case when p.owner_id=$2 then 'owner' else m.role end as role from projects p left join project_members m on m.project_id=p.id and m.user_id=$2 and m.status='active' where p.id=$1 and (p.owner_id=$2 or m.user_id=$2) limit 1`,[projectId,userId]);
@@ -198,6 +199,19 @@ app.get('/api/activity',asyncRoute(async(req,res)=>{
  res.json({items:q.rows});
 }));
 
+app.get('/api/notifications',asyncRoute(async(req,res)=>{
+ const q=await pool.query("select a.id,a.project_id,a.actor_id,a.action,a.entity_type,a.entity_id,a.details,a.created_at,p.name as project_name,(r.activity_id is not null) as is_read from project_activity a join projects p on p.id=a.project_id left join project_notification_reads r on r.activity_id=a.id and r.user_id=$1 where (p.owner_id=$1 or p.id in (select project_id from project_members where user_id=$1 and status='active')) and a.actor_id<>$1 order by a.created_at desc limit 50",[req.userId]);
+ res.json({items:q.rows,unread:q.rows.filter(x=>!x.is_read).length});
+}));
+app.post('/api/notifications/:id/read',asyncRoute(async(req,res)=>{
+ const q=await pool.query("insert into project_notification_reads(user_id,activity_id) select $1,a.id from project_activity a join projects p on p.id=a.project_id where a.id=$2 and (p.owner_id=$1 or p.id in (select project_id from project_members where user_id=$1 and status='active')) on conflict(user_id,activity_id) do nothing returning activity_id",[req.userId,req.params.id]);
+ if(!q.rowCount)return res.status(404).json({error:'Notification not found'});
+ res.json({read:true});
+}));
+app.post('/api/notifications/read-all',asyncRoute(async(req,res)=>{
+ const q=await pool.query("insert into project_notification_reads(user_id,activity_id) select $1,a.id from project_activity a join projects p on p.id=a.project_id where (p.owner_id=$1 or p.id in (select project_id from project_members where user_id=$1 and status='active')) and a.actor_id<>$1 on conflict(user_id,activity_id) do nothing returning activity_id",[req.userId]);
+ res.json({read:q.rowCount});
+}));
 app.use('/api', (err,req,res,next)=>{console.error(err);res.status(500).json({error:process.env.NODE_ENV==='production'?'Server error. Check database schema and Render logs.':err.message});});
 const dist=path.resolve(__dirname,'../dist');
 app.use(express.static(dist));
