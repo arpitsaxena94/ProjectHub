@@ -16,8 +16,8 @@ export async function readWorkspaceCache(userId) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const request = db.transaction(STORE, 'readonly').objectStore(STORE).get(userId);
-    request.onsuccess = () => resolve(request.result || null);
-    request.onerror = () => reject(request.error || new Error('Could not read local cache'));
+    request.onsuccess = () => { const value = request.result || null; db.close(); resolve(value); };
+    request.onerror = () => { db.close(); reject(request.error || new Error('Could not read local cache')); };
     db.onclose = () => {};
   });
 }
