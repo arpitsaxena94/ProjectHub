@@ -355,7 +355,7 @@ app.post('/api/monitoring/check',asyncRoute(async(req,res)=>{
    const severity=['info','warning','critical'].includes(a.severity)?a.severity:'warning';
    const q=await client.query(`insert into monitoring_alerts(user_id,provider,fingerprint,severity,title,message,status,first_seen_at,last_seen_at,occurrence_count)
     values($1,$2,$3,$4,$5,$6,'active',now(),now(),1)
-    on conflict(user_id,fingerprint) do update set severity=excluded.severity,title=excluded.title,message=excluded.message,status='active',last_seen_at=now(),occurrence_count=case when monitoring_alerts.status='resolved' then 1 else monitoring_alerts.occurrence_count+1 end,resolved_at=null,acknowledged_at=null
+    on conflict(user_id,fingerprint) do update set severity=excluded.severity,title=excluded.title,message=excluded.message,status=case when monitoring_alerts.status='acknowledged' then 'acknowledged' else 'active' end,last_seen_at=now(),occurrence_count=case when monitoring_alerts.status='resolved' then 1 else monitoring_alerts.occurrence_count+1 end,resolved_at=null,acknowledged_at=null
     returning (xmax=0) as inserted`,[req.userId,a.provider,a.fingerprint.slice(0,240),severity,a.title.slice(0,240),a.message.slice(0,2000)]);
    if(q.rows[0]?.inserted)created++;
   }
