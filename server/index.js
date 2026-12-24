@@ -76,7 +76,6 @@ await pool.query(`create table if not exists recurring_task_rules (
  updated_at timestamptz not null default now()
  )`);
 await pool.query('create index if not exists recurring_task_rules_due_idx on recurring_task_rules(owner_id,next_run_date) where enabled=true');
-await pool.query("alter table external_integrations add column if not exists base_url text");
 await pool.query(`create table if not exists github_connections (user_id text primary key,github_login text not null,avatar_url text,token_encrypted text not null,scopes text,connected_at timestamptz not null default now(),last_synced_at timestamptz,last_sync_count integer not null default 0)`);
 await pool.query(`create table if not exists external_integrations (
  user_id text not null,
@@ -87,6 +86,7 @@ await pool.query(`create table if not exists external_integrations (
  last_checked_at timestamptz,
  primary key(user_id,provider)
 )`);
+await pool.query("alter table external_integrations add column if not exists base_url text");
 await pool.query('alter table projects add column if not exists github_repo_full_name text');
 await pool.query('alter table projects add column if not exists github_url text');
 await pool.query('alter table projects add column if not exists github_default_branch text');
