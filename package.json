@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently \"vite\" \"node --watch server/index.js\"",
-    "build": "vite build",
+    "build": "npm run test:local-db && vite build",
     "start": "node server/index.js",
-    "check": "node --check server/index.js"
+    "check": "node --check server/index.js",
+    "test:local-db": "node server/test-local-db.js"
   },
   "dependencies": {
     "@neon/auth": "latest",
