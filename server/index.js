@@ -4,7 +4,7 @@ import cors from 'cors';
 import pg from 'pg';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import path from 'node:path';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const { Pool } = pg;
@@ -76,14 +76,30 @@ await pool.query(`create table if not exists recurring_task_rules (
  updated_at timestamptz not null default now()
  )`);
 await pool.query('create index if not exists recurring_task_rules_due_idx on recurring_task_rules(owner_id,next_run_date) where enabled=true');
+await pool.query(`create table if not exists github_connections (user_id text primary key,github_login text not null,avatar_url text,token_encrypted text not null,scopes text,connected_at timestamptz not null default now(),last_synced_at timestamptz,last_sync_count integer not null default 0)`);
+await pool.query('alter table projects add column if not exists github_repo_full_name text');
+await pool.query('alter table projects add column if not exists github_url text');
+await pool.query('alter table projects add column if not exists github_default_branch text');
+await pool.query('alter table projects add column if not exists github_visibility text');
+await pool.query('alter table projects add column if not exists github_archived boolean not null default false');
+await pool.query('create unique index if not exists projects_owner_github_repo_unique on projects(owner_id,github_repo_full_name) where github_repo_full_name is not null');
+function githubEncryptionKey(){const v=process.env.GITHUB_TOKEN_ENCRYPTION_KEY||'';if(!/^[a-f0-9]{64}$/i.test(v))throw new Error('GITHUB_TOKEN_ENCRYPTION_KEY must be a 64-character hex key.');return Buffer.from(v,'hex');}
+function encryptGithubToken(token){const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',githubEncryptionKey(),iv),data=Buffer.concat([c.update(token,'utf8'),c.final()]);return [iv.toString('hex'),c.getAuthTag().toString('hex'),data.toString('hex')].join('.');}
+function decryptGithubToken(value){const [iv,tag,data]=String(value||'').split('.');const d=createDecipheriv('aes-256-gcm',githubEncryptionKey(),Buffer.from(iv,'hex'));d.setAuthTag(Buffer.from(tag,'hex'));return Buffer.concat([d.update(Buffer.from(data,'hex')),d.final()]).toString('utf8');}
+async function githubRequest(url,token){const r=await fetch(url,{headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'ProjectHub'}});const b=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(r.status===401?'GitHub token is invalid or expired.':r.status===403?'GitHub denied access. Check token permissions or rate limits.':b.message||'GitHub API request failed.');e.status=r.status;throw e;}return b;}
+async function syncGithubRepositories(userId,token){const repos=[];for(let page=1;page<=100;page++){const rows=await githubRequest('https://api.github.com/user/repos?per_page=100&page='+page+'&sort=updated&affiliation=owner,collaborator,organization_member',token);if(!Array.isArray(rows))throw new Error('Unexpected GitHub repositories response');repos.push(...rows);if(rows.length<100)break;}for(const r of repos){const full=String(r.full_name||'');if(!full.includes('/'))continue;await pool.query(`insert into projects(owner_id,name,description,category,status,health,priority,progress,github_repo_full_name,github_url,github_default_branch,github_visibility,github_archived) values($1,$2,$3,'Development','active','on_track','medium',0,$4,$5,$6,$7,$8) on conflict(owner_id,github_repo_full_name) where github_repo_full_name is not null do update set name=excluded.name,github_url=excluded.github_url,github_default_branch=excluded.github_default_branch,github_visibility=excluded.github_visibility,github_archived=excluded.github_archived,updated_at=now()`,[userId,r.name||full,r.description||('GitHub repository: '+r.html_url),full,r.html_url,r.default_branch||'main',r.private?'private':'public',Boolean(r.archived)]);}await pool.query('update github_connections set last_synced_at=now(),last_sync_count=$2 where user_id=$1',[userId,repos.length]);return repos.length;}
 
 async function projectRole(projectId,userId) {
  const q=await pool.query(`select case when p.owner_id=$2 then 'owner' else m.role end as role from projects p left join project_members m on m.project_id=p.id and m.user_id=$2 and m.status='active' where p.id=$1 and (p.owner_id=$2 or m.user_id=$2) limit 1`,[projectId,userId]);
  return q.rows[0]?.role||null;
 }
 
+app.get('/api/github/status',asyncRoute(async(req,res)=>{const q=await pool.query('select github_login,avatar_url,connected_at,last_synced_at,last_sync_count from github_connections where user_id=$1',[req.userId]);res.json({connected:Boolean(q.rowCount),connection:q.rows[0]||null});}));
+app.post('/api/github/connect',asyncRoute(async(req,res)=>{const token=clean(req.body?.token);if(!token||token.length<20)return res.status(400).json({error:'Paste a valid GitHub fine-grained personal access token.'});let profile;try{profile=await githubRequest('https://api.github.com/user',token);await githubRequest('https://api.github.com/user/repos?per_page=1&affiliation=owner,collaborator,organization_member',token);}catch(e){return res.status(e.status||400).json({error:e.message});}const encrypted=encryptGithubToken(token);await pool.query(`insert into github_connections(user_id,github_login,avatar_url,token_encrypted,scopes,connected_at) values($1,$2,$3,$4,$5,now()) on conflict(user_id) do update set github_login=excluded.github_login,avatar_url=excluded.avatar_url,token_encrypted=excluded.token_encrypted,scopes=excluded.scopes,connected_at=now()`,[req.userId,profile.login,profile.avatar_url||null,'[fine-grained token]']);const count=await syncGithubRepositories(req.userId,token);res.json({connected:true,login:profile.login,synced:count});}));
+app.post('/api/github/sync',asyncRoute(async(req,res)=>{const q=await pool.query('select token_encrypted from github_connections where user_id=$1',[req.userId]);if(!q.rowCount)return res.status(400).json({error:'Connect your GitHub account first.'});const count=await syncGithubRepositories(req.userId,decryptGithubToken(q.rows[0].token_encrypted));res.json({synced:count});}));
+app.delete('/api/github/disconnect',asyncRoute(async(req,res)=>{await pool.query('delete from github_connections where user_id=$1',[req.userId]);res.json({disconnected:true,projectsKept:true});}));
 app.get('/api/projects',asyncRoute(async(req,res)=>{
- const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,created_at,updated_at from projects where owner_id=$1 or id in (select project_id from project_members where user_id=$1 and status='active') order by updated_at desc nulls last,created_at desc`,[req.userId]);
+ const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,github_repo_full_name,github_url,github_default_branch,github_visibility,github_archived,created_at,updated_at from projects where owner_id=$1 or id in (select project_id from project_members where user_id=$1 and status='active') order by updated_at desc nulls last,created_at desc`,[req.userId]);
  res.json({items:q.rows});
 }));
 app.post('/api/projects',asyncRoute(async(req,res)=>{
