@@ -77,6 +77,45 @@ if (LOCAL_MODE) {
 }
 app.use('/api',auth);
 
+app.get('/api/ai/status',asyncRoute(async(req,res)=>{
+ const providers={openai:Boolean(process.env.OPENAI_API_KEY),gemini:Boolean(process.env.GEMINI_API_KEY),claude:Boolean(process.env.ANTHROPIC_API_KEY)};
+ res.json({providers,available:Object.values(providers).some(Boolean),fallbackOrder:['openai','gemini','claude']});
+}));
+app.post('/api/ai/chat',asyncRoute(async(req,res)=>{
+ const prompt=clean(req.body?.message);
+ if(!prompt)return res.status(400).json({error:'Enter a message for the AI assistant.'});
+ if(prompt.length>12000)return res.status(400).json({error:'Message is too long (maximum 12,000 characters).'});
+ const requested=String(req.body?.provider||'auto').toLowerCase();
+ const configs={
+  openai:{key:process.env.OPENAI_API_KEY,model:process.env.OPENAI_MODEL||'gpt-4o-mini'},
+  gemini:{key:process.env.GEMINI_API_KEY,model:process.env.GEMINI_MODEL||'gemini-2.0-flash'},
+  claude:{key:process.env.ANTHROPIC_API_KEY,model:process.env.ANTHROPIC_MODEL||'claude-3-5-haiku-latest'}
+ };
+ if(requested!=='auto'&&!Object.hasOwn(configs,requested))return res.status(400).json({error:'Choose auto, openai, gemini or claude.'});
+ const order=requested==='auto'?['openai','gemini','claude']:[requested,...['openai','gemini','claude'].filter(x=>x!==requested)];
+ const attempts=[];
+ for(const name of order){
+  const cfg=configs[name];if(!cfg.key)continue;
+  try{
+   let answer='';
+   if(name==='openai'){
+    const r=await fetch('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+cfg.key,'Content-Type':'application/json'},body:JSON.stringify({model:cfg.model,messages:[{role:'system',content:'You are ProjectHub AI, a concise and practical project management assistant.'},{role:'user',content:prompt}],temperature:0.4})});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error?.message||'OpenAI request failed ('+r.status+').');answer=d.choices?.[0]?.message?.content||'';
+   }else if(name==='gemini'){
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(cfg.model)+':generateContent?key='+encodeURIComponent(cfg.key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({systemInstruction:{parts:[{text:'You are ProjectHub AI, a concise and practical project management assistant.'}]},contents:[{role:'user',parts:[{text:prompt}]}],generationConfig:{temperature:0.4}})});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error?.message||'Gemini request failed ('+r.status+').');answer=(d.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('\n');
+   }else{
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'x-api-key':cfg.key,'anthropic-version':'2023-06-01','content-type':'application/json'},body:JSON.stringify({model:cfg.model,max_tokens:1200,system:'You are ProjectHub AI, a concise and practical project management assistant.',messages:[{role:'user',content:prompt}]})});
+    const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error?.message||'Claude request failed ('+r.status+').');answer=(d.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\n');
+   }
+   if(!answer.trim())throw new Error('The provider returned an empty response.');
+   return res.json({ok:true,provider:name,model:cfg.model,answer});
+  }catch(e){attempts.push({provider:name,error:e.message});console.error('ProjectHub AI provider failed:',name,e.message);}
+ }
+ const hasAny=Object.values(configs).some(x=>Boolean(x.key));
+ res.status(hasAny?502:503).json({error:hasAny?'All configured AI providers failed. Check provider keys, model access and billing.':'No AI API keys are configured on the server.',attempts});
+}));
+
 await pool.query(`create table if not exists offline_mutations (user_id text not null, mutation_id uuid not null, result jsonb not null, applied_at timestamptz not null default now(), primary key(user_id,mutation_id))`);
 app.post('/api/offline/sync',asyncRoute(offlineSync(pool,clean)));
 
