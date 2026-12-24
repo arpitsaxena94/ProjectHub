@@ -90,6 +90,31 @@ app.delete('/api/projects/:id',asyncRoute(async(req,res)=>{
  if(!q.rowCount)return res.status(404).json({error:'Project not found'});
  res.json({deleted:true});
 }));
+app.post('/api/projects/:id/members',asyncRoute(async(req,res)=>{
+ const b=req.body||{},email=clean(b.email)?.toLowerCase(),name=clean(b.display_name),role=clean(b.role)||'member';
+ if(!email||!/^\\S+@\\S+\\.\\S+$/.test(email)||!name)return res.status(400).json({error:'Valid member name and email are required'});
+ if(!['admin','member','viewer'].includes(role))return res.status(400).json({error:'Invalid member role'});
+ const owns=await pool.query('select id from projects where id=$1 and owner_id=$2',[req.params.id,req.userId]);
+ if(!owns.rowCount)return res.status(404).json({error:'Project not found'});
+ const token=randomBytes(32).toString('hex'),hash=createHash('sha256').update(token).digest('hex');
+ const q=await pool.query(`insert into project_members(project_id,display_name,email,role,status,user_id,invite_token_hash,invite_expires_at) values($1,$2,$3,$4,'invited',null,$5,now()+interval '7 days') on conflict(project_id,email) do update set display_name=excluded.display_name,role=excluded.role,status='invited',user_id=null,invite_token_hash=excluded.invite_token_hash,invite_expires_at=excluded.invite_expires_at returning id,project_id,display_name,email,role,status,created_at`,[req.params.id,name,email,role,hash]);
+ await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[req.params.id,req.userId,'Invited project member','member',q.rows[0].id,JSON.stringify({email,role})]);
+ const origin=(req.headers.origin||'').replace(/\\/$/,'');
+ res.status(201).json({item:q.rows[0],invite_url:origin?origin+'/?invite='+token:null,expires_in_days:7});
+}));
+app.post('/api/invitations/accept',asyncRoute(async(req,res)=>{
+ const token=clean(req.body?.token);
+ if(!token||!req.userEmail)return res.status(400).json({error:'Sign in with the invited email address to accept this invitation'});
+ const hash=createHash('sha256').update(token).digest('hex');
+ const q=await pool.query(`update project_members set user_id=$1,status='active',invite_token_hash=null,invite_expires_at=null where invite_token_hash=$2 and lower(email)=lower($3) and status='invited' and invite_expires_at>now() returning project_id,display_name,email,role`,[req.userId,hash,req.userEmail]);
+ if(!q.rowCount)return res.status(400).json({error:'Invitation is invalid, expired, or belongs to a different email address'});
+ await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,details) values($1,$2,$3,$4,$5)`,[q.rows[0].project_id,req.userId,'Accepted project invitation','member',JSON.stringify({email:q.rows[0].email,role:q.rows[0].role})]);
+ res.json({accepted:true,project_id:q.rows[0].project_id});
+}));
+app.get('/api/members',asyncRoute(async(req,res)=>{
+ const q=await pool.query(`select m.id,m.project_id,m.display_name,m.email,m.role,m.status,m.created_at,p.name as project_name from project_members m join projects p on p.id=m.project_id where p.owner_id=$1 or m.user_id=$1 order by p.name,m.display_name`,[req.userId]);
+ res.json({items:q.rows});
+}));
 app.delete('/api/members/:id',asyncRoute(async(req,res)=>{
  const q=await pool.query(`delete from project_members m using projects p where m.project_id=p.id and m.id=$1 and p.owner_id=$2 returning m.id,m.project_id,m.email`,[req.params.id,req.userId]);
  if(!q.rowCount)return res.status(404).json({error:'Member not found'});
