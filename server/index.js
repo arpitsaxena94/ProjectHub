@@ -240,7 +240,7 @@ app.post('/api/automations',asyncRoute(async(req,res)=>{
  if(!title||!projectId||!nextRun)return res.status(400).json({error:'Project, task title and first run date are required'});
  if(!['weekly','monthly'].includes(frequency))return res.status(400).json({error:'Choose weekly or monthly frequency'});
  if(!['low','medium','high','critical'].includes(priority))return res.status(400).json({error:'Invalid task priority'});
- if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(nextRun)||Number.isNaN(Date.parse(nextRun)))return res.status(400).json({error:'Invalid first run date'});
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(nextRun)||Number.isNaN(Date.parse(nextRun)))return res.status(400).json({error:'Invalid first run date'});
  const role=await projectRole(projectId,req.userId);if(!role)return res.status(404).json({error:'Project not found'});
  if(!['owner','admin','member'].includes(role))return res.status(403).json({error:'Viewer role cannot create automations'});
  const q=await pool.query(`insert into recurring_task_rules(owner_id,project_id,title,priority,frequency,next_run_date) values($1,$2,$3,$4,$5,$6) returning *`,[req.userId,projectId,title,priority,frequency,nextRun]);
