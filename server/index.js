@@ -88,7 +88,7 @@ app.get('/api/members',asyncRoute(async(req,res)=>{
 }));
 app.post('/api/projects/:id/members',asyncRoute(async(req,res)=>{
  const b=req.body||{},email=clean(b.email)?.toLowerCase(),name=clean(b.display_name),role=clean(b.role)||'member';
- if(!email||!/^\\S+@\\S+\\.\\S+$/.test(email)||!name)return res.status(400).json({error:'Valid member name and email are required'});
+ if(!email||!/^\S+@\S+\.\S+$/.test(email)||!name)return res.status(400).json({error:'Valid member name and email are required'});
  if(!['admin','member','viewer'].includes(role))return res.status(400).json({error:'Invalid member role'});
  const owns=await pool.query('select id from projects where id=$1 and owner_id=$2',[req.params.id,req.userId]);
  if(!owns.rowCount)return res.status(404).json({error:'Project not found'});
