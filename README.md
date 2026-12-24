@@ -21,9 +21,11 @@ Open https://projecthub-g03j.onrender.com. The hosted service uses the productio
 
 ProjectHub includes a web app manifest, icon and service worker. In a supported browser, open the online site and use the browser's Install app option. The service worker caches the application shell and previously loaded same-origin static assets. After signing in and loading the workspace online once, ProjectHub stores a per-account workspace snapshot in browser IndexedDB.
 
-## Offline limitations
+## Offline workspace and sync
 
-When the app has already been opened and signed in on that device, a cached account identity and the last saved Projects, Tasks, Milestones, Activity, Members, Notifications and Automations snapshot can be reopened in offline read-only mode. The app shows an offline banner and blocks writes rather than silently losing changes. This cache is device/browser-specific and is not a second database. Sign-in for a new device, live API requests, integrations, GitHub/Render/Neon dashboards and all database writes still require internet access. Offline editing queues, a local database and conflict-safe two-way synchronization are not implemented yet. For local offline-shell testing, use a production build (`npm run build` then `npm start`); the Vite development server does not register the service worker.
+After signing in and loading the workspace online once, ProjectHub stores a per-account snapshot in browser IndexedDB. If the device goes offline, the cached workspace can be reopened and **Projects, Tasks and Milestones can be created, edited and deleted locally**. These changes are stored in a durable per-device queue and are replayed in order when internet returns and the same account is authenticated again. The server checks the signed-in user's permissions and uses mutation IDs to make retries idempotent; failed operations remain queued instead of being silently discarded.
+
+Activity, Members, Notifications, Automations, integrations and GitHub/Render/Neon dashboards remain snapshot/read-only or online-only while disconnected. The cache and queue are device/browser-specific; this is not a standalone local database and does not make a fresh sign-in possible offline. Conflicts or permission changes can prevent an operation from syncing; review the pending-sync status and reconnect to retry. For local offline-shell testing, use a production build (`npm run build` then `npm start`); the Vite development server does not register the service worker.
 
 ## Main commands
 
