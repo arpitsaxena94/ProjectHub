@@ -27,6 +27,7 @@ create table if not exists project_tasks (
  status varchar(24) not null default 'todo',
  priority varchar(16) not null default 'medium',
  assignee_id text,
+ start_date date,
  due_date date,
  position integer not null default 0,
  created_at timestamptz not null default now(),
@@ -76,3 +77,15 @@ create table if not exists local_users (
  password_salt text not null,
  created_at timestamptz not null default now()
 );
+
+create table if not exists task_dependencies (
+ id uuid primary key default gen_random_uuid(),
+ project_id uuid not null references projects(id) on delete cascade,
+ predecessor_task_id uuid not null references project_tasks(id) on delete cascade,
+ successor_task_id uuid not null references project_tasks(id) on delete cascade,
+ created_by text not null,
+ created_at timestamptz not null default now(),
+ constraint task_dependencies_no_self check (predecessor_task_id <> successor_task_id),
+ unique(predecessor_task_id,successor_task_id)
+);
+create index if not exists task_dependencies_project_idx on task_dependencies(project_id);
