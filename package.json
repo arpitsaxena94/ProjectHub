@@ -21,7 +21,8 @@
     "pg": "^8.13.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "vite": "^6.0.7"
+    "vite": "^6.0.7",
+    "@electric-sql/pglite": "^0.3.14"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
