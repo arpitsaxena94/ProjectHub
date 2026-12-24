@@ -82,6 +82,24 @@ app.post('/api/tasks',asyncRoute(async(req,res)=>{
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[b.project_id,req.userId,'Added task','task',q.rows[0].id,JSON.stringify({title:q.rows[0].title})]);
  res.status(201).json({item:q.rows[0]});
 }));
+app.put('/api/tasks/:id',asyncRoute(async(req,res)=>{
+ const b=req.body||{};
+ if(!clean(b.title))return res.status(400).json({error:'Task title is required'});
+ const priority=clean(b.priority)||'medium', status=clean(b.status)||'todo';
+ if(!['low','medium','high','critical'].includes(priority))return res.status(400).json({error:'Invalid task priority'});
+ if(!['todo','in_progress','review','done','cancelled'].includes(status))return res.status(400).json({error:'Invalid task status'});
+ const q=await pool.query(`update project_tasks t set title=$1,description=$2,priority=$3,status=$4,due_date=$5,updated_at=now() from projects p where t.project_id=p.id and t.id=$6 and p.owner_id=$7 returning t.*`,
+ [clean(b.title),clean(b.description)||'',priority,status,b.due_date||null,req.params.id,req.userId]);
+ if(!q.rowCount)return res.status(404).json({error:'Task not found'});
+ await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].project_id,req.userId,'Updated task','task',q.rows[0].id,JSON.stringify({title:q.rows[0].title,status:q.rows[0].status})]);
+ res.json({item:q.rows[0]});
+}));
+app.delete('/api/tasks/:id',asyncRoute(async(req,res)=>{
+ const q=await pool.query(`delete from project_tasks t using projects p where t.project_id=p.id and t.id=$1 and p.owner_id=$2 returning t.id,t.project_id,t.title`,[req.params.id,req.userId]);
+ if(!q.rowCount)return res.status(404).json({error:'Task not found'});
+ await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].project_id,req.userId,'Deleted task','task',q.rows[0].id,JSON.stringify({title:q.rows[0].title})]);
+ res.json({deleted:true});
+}));
 app.patch('/api/tasks/:id',asyncRoute(async(req,res)=>{
  const status=clean(req.body?.status); if(!['todo','in_progress','review','done','cancelled'].includes(status))return res.status(400).json({error:'Invalid task status'});
  const q=await pool.query(`update project_tasks t set status=$1,updated_at=now() from projects p where t.project_id=p.id and t.id=$2 and p.owner_id=$3 returning t.*`,[status,req.params.id,req.userId]);
