@@ -48,9 +48,22 @@ app.get('/api/projects',asyncRoute(async(req,res)=>{
 app.post('/api/projects',asyncRoute(async(req,res)=>{
  const b=req.body||{}; if(!clean(b.name))return res.status(400).json({error:'Project name is required'});
  const q=await pool.query(`insert into projects(owner_id,name,description,category,status,health,priority,progress,start_date,due_date) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,
- [req.userId,clean(b.name),clean(b.description),clean(b.category)||'General',clean(b.status)||'active','on_track',clean(b.priority)||'medium',Number(b.progress)||0,b.start_date||null,b.due_date||null]);
+ [req.userId,clean(b.name),clean(b.description)||'',clean(b.category)||'General',clean(b.status)||'active','on_track',clean(b.priority)||'medium',Math.min(100,Math.max(0,Number(b.progress)||0)),b.start_date||null,b.due_date||null]);
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].id,req.userId,'Created project','project',q.rows[0].id,JSON.stringify({name:q.rows[0].name})]);
  res.status(201).json({item:q.rows[0]});
+}));
+app.put('/api/projects/:id',asyncRoute(async(req,res)=>{
+ const b=req.body||{};
+ if(!clean(b.name))return res.status(400).json({error:'Project name is required'});
+ const status=clean(b.status)||'active', priority=clean(b.priority)||'medium';
+ if(!['planning','active','on_hold','completed','archived'].includes(status))return res.status(400).json({error:'Invalid project status'});
+ if(!['low','medium','high','critical'].includes(priority))return res.status(400).json({error:'Invalid project priority'});
+ const progress=Math.min(100,Math.max(0,Number(b.progress)||0));
+ const q=await pool.query(`update projects set name=$1,description=$2,category=$3,status=$4,priority=$5,progress=$6,start_date=$7,due_date=$8,updated_at=now() where id=$9 and owner_id=$10 returning *`,
+ [clean(b.name),clean(b.description)||'',clean(b.category)||'General',status,priority,progress,b.start_date||null,b.due_date||null,req.params.id,req.userId]);
+ if(!q.rowCount)return res.status(404).json({error:'Project not found'});
+ await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].id,req.userId,'Updated project','project',q.rows[0].id,JSON.stringify({name:q.rows[0].name})]);
+ res.json({item:q.rows[0]});
 }));
 app.delete('/api/projects/:id',asyncRoute(async(req,res)=>{
  const q=await pool.query('delete from projects where id=$1 and owner_id=$2 returning id',[req.params.id,req.userId]);
