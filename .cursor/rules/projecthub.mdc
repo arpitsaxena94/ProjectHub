@@ -1,0 +1,39 @@
+---
+description: ProjectHub architecture, development workflow, and local-mode safety rules
+alwaysApply: true
+---
+
+# ProjectHub development rules
+
+## Stack and architecture
+- Frontend: React + Vite.
+- Backend: Node.js + Express in `server/`.
+- Cloud database/auth: Neon PostgreSQL and Neon Managed Auth (Better Auth).
+- Local mode: Express API plus embedded PostgreSQL using `@electric-sql/pglite`; local data lives under `data/projecthub-db/`.
+- Local mode and cloud mode are separate data stores. Do not imply or implement automatic cloud/local synchronization unless explicitly requested.
+
+## Local Windows setup
+- Use Node.js/npm and the repository's existing scripts.
+- Start local mode with `start-local.bat` from the repository root.
+- Local UI: `http://localhost:5173`; local API: `http://localhost:8080`.
+- LAN access may use `http://<PC-LAN-IP>:5173` when Windows Firewall permits it.
+- Local configuration is generated from `.env.local.example`; local mode uses `LOCAL_MODE=true` and `VITE_LOCAL_MODE=true`.
+- Local database files and secrets under `data/` must never be committed.
+
+## Required validation
+- Run `npm run test:local-db` for local database/auth/API integration changes.
+- Run `npm run build` before considering a frontend/backend change complete.
+- Inspect the existing implementation before editing. Make focused, minimal changes and preserve cloud mode.
+- Clearly report what was actually tested and what still requires a user's Windows machine or credentials.
+
+## Security
+- Never print, commit, expose, or ask the user to paste API keys, JWT secrets, database URLs, passwords, or contents of `.env`.
+- Do not weaken authentication, authorization, ownership checks, or role-based access control to make a test pass.
+- Do not delete user data, reset databases, or run destructive migrations without explicit approval.
+- Do not commit local database files, auth secret files, build output, or credentials.
+
+## Project conventions
+- Preserve existing API response shapes and frontend behavior unless the task explicitly requires a change.
+- Keep local-mode changes isolated from cloud-mode behavior.
+- Prefer real database/API integration tests over seed-only or mock-only verification.
+- Explain any required manual Windows steps in short, exact commands.
