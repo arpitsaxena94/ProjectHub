@@ -17,7 +17,7 @@ function applyOfflineMutations(source, mutations){
  const data={...source,projects:[...(source.projects||[])],tasks:[...(source.tasks||[])],milestones:[...(source.milestones||[])]};
  for(const m of mutations){
   const b=m.body||{},method=m.method,path=m.path;
-  const projectId=path.match(/^\\/projects\\/([^/]+)$/)?.[1],taskId=path.match(/^\\/tasks\\/([^/]+)$/)?.[1],milestoneId=path.match(/^\\/milestones\\/([^/]+)$/)?.[1];
+  const projectId=path.match(/^\/projects\/([^/]+)$/)?.[1],taskId=path.match(/^\/tasks\/([^/]+)$/)?.[1],milestoneId=path.match(/^\/milestones\/([^/]+)$/)?.[1];
   if(path==='/projects'&&method==='POST'){if(!data.projects.some(x=>x.id===b.id))data.projects.unshift({...b,owner_id:source.currentUserId||null,health:'on_track',created_at:m.createdAt,updated_at:m.createdAt});}
   else if(projectId&&method==='PUT'){data.projects=data.projects.map(x=>x.id===projectId?{...x,...b,updated_at:m.createdAt}:x);}
   else if(projectId&&method==='DELETE'){data.projects=data.projects.filter(x=>x.id!==projectId);data.tasks=data.tasks.filter(x=>x.project_id!==projectId);data.milestones=data.milestones.filter(x=>x.project_id!==projectId);}
@@ -50,7 +50,7 @@ function App(){
 }
 async function api(path,opts={}){
  const method=String(opts.method||'GET').toUpperCase();
- const coreWrite=method!=='GET'&&(/^\\/projects(?:\\/[0-9a-f-]{36})?$|^\\/tasks(?:\\/[0-9a-f-]{36})?$|^\\/milestones(?:\\/[0-9a-f-]{36})?$/i.test(path));
+ const coreWrite=method!=='GET'&&(/^\/projects(?:\/[0-9a-f-]{36})?$|^\/tasks(?:\/[0-9a-f-]{36})?$|^\/milestones(?:\/[0-9a-f-]{36})?$/i.test(path));
  if(coreWrite){
   const userId=session?.user?.id||session?.user?.email;if(!userId)throw new Error('Sign in to save workspace changes.');
   let body={};try{body=typeof opts.body==='string'?JSON.parse(opts.body):{...(opts.body||{})};}catch{throw new Error('Invalid change data');}
