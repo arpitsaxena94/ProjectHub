@@ -1,42 +1,82 @@
+import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createLocalPool } from './local-db.js';
+import net from 'node:net';
+import { randomUUID } from 'node:crypto';
 
-const root = await mkdtemp(path.join(tmpdir(), 'projecthub-local-db-'));
-process.env.LOCAL_DATA_DIR = root;
-let pool;
-try {
-  ({ pool } = await createLocalPool());
-  const user = await pool.query(
-    'insert into local_users(email,name,password_hash,password_salt) values($1,$2,$3,$4) returning id',
-    ['local-test@example.invalid', 'Local Test', 'hash-placeholder', 'salt-placeholder']
-  );
-  const project = await pool.query(
-    'insert into projects(owner_id,name) values($1,$2) returning id',
-    [user.rows[0].id, 'Local database smoke test']
-  );
-  await pool.query(
-    'insert into project_tasks(project_id,title) values($1,$2)',
-    [project.rows[0].id, 'Task persistence test']
-  );
-  await pool.query(
-    'insert into project_milestones(project_id,title) values($1,$2)',
-    [project.rows[0].id, 'Milestone persistence test']
-  );
-  await pool.end();
-  pool = null;
+const root = await mkdtemp(path.join(tmpdir(), 'projecthub-local-integration-'));
+const portProbe = net.createServer();
+await new Promise((resolve, reject) => portProbe.once('error', reject).listen(0, '127.0.0.1', resolve));
+const port = portProbe.address().port;
+await new Promise(resolve => portProbe.close(resolve));
+const child = spawn(process.execPath, ['server/index.js'], {
+  cwd: process.cwd(),
+  env: { ...process.env, LOCAL_MODE: 'true', PORT: String(port), LOCAL_DATA_DIR: root, NODE_ENV: 'test' },
+  stdio: ['ignore', 'pipe', 'pipe']
+});
+let output = '';
+child.stdout.on('data', chunk => { output += chunk.toString(); });
+child.stderr.on('data', chunk => { output += chunk.toString(); });
 
-  ({ pool } = await createLocalPool());
-  const check = await pool.query(
-    'select p.name, (select count(*)::int from project_tasks t where t.project_id=p.id) as tasks, (select count(*)::int from project_milestones m where m.project_id=p.id) as milestones from projects p where p.owner_id=$1',
-    [user.rows[0].id]
-  );
-  if (check.rowCount !== 1 || check.rows[0].tasks !== 1 || check.rows[0].milestones !== 1) {
-    throw new Error('Local database persistence check failed.');
+async function request(pathname, options = {}) {
+  const response = await fetch(`http://127.0.0.1:${port}${pathname}`, options);
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(`${pathname} returned ${response.status}: ${body.error || 'request failed'}`);
+  return body;
+}
+async function waitForServer() {
+  for (let i = 0; i < 80; i++) {
+    if (child.exitCode !== null) throw new Error('Local server exited during startup. ' + output);
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/api/health`);
+      if (r.ok) return;
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 250));
   }
-  console.log('ProjectHub local database smoke test passed: account, project, task and milestone persisted.');
+  throw new Error('Local server did not become ready. ' + output);
+}
+try {
+  await waitForServer();
+  const email = 'local-test@example.invalid';
+  const password = 'LocalTestPassword!2026';
+  const signedUp = await request('/api/local-auth/signup', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, name: 'Local Test' })
+  });
+  if (!signedUp.token || !signedUp.user?.id) throw new Error('Local signup did not return a session.');
+  const signedIn = await request('/api/local-auth/signin', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password })
+  });
+  const token = signedIn.token;
+  const projectId = randomUUID(), taskId = randomUUID(), milestoneId = randomUUID();
+  const mutations = [
+    { mutationId: randomUUID(), method: 'POST', path: '/projects', body: { id: projectId, name: 'Local integration project', category: 'Test', status: 'active', priority: 'high', progress: 0 } },
+    { mutationId: randomUUID(), method: 'POST', path: '/tasks', body: { id: taskId, project_id: projectId, title: 'Local integration task', priority: 'medium' } },
+    { mutationId: randomUUID(), method: 'POST', path: '/milestones', body: { id: milestoneId, project_id: projectId, title: 'Local integration milestone' } }
+  ];
+  const sync = await request('/api/offline/sync', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify({ mutations })
+  });
+  if (sync.applied !== 3 || sync.failed !== 0) throw new Error('Local CRUD sync failed: ' + JSON.stringify(sync.results));
+  const headers = { Authorization: 'Bearer ' + token };
+  const [projects, tasks, milestones] = await Promise.all([
+    request('/api/projects', { headers }),
+    request('/api/tasks', { headers }),
+    request('/api/milestones', { headers })
+  ]);
+  if (!projects.items?.some(x => x.id === projectId) || !tasks.items?.some(x => x.id === taskId) || !milestones.items?.some(x => x.id === milestoneId)) {
+    throw new Error('Local CRUD verification did not find all saved records.');
+  }
+  console.log('ProjectHub local integration test passed: server boot, local signup/signin, persistent database, Projects, Tasks and Milestones.');
 } finally {
-  if (pool) await pool.end();
+  child.kill('SIGTERM');
+  await new Promise(resolve => {
+    if (child.exitCode !== null) return resolve();
+    const timer = setTimeout(resolve, 2500);
+    child.once('exit', () => { clearTimeout(timer); resolve(); });
+  });
   await rm(root, { recursive: true, force: true });
 }
