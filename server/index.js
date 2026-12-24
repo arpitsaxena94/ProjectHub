@@ -4,7 +4,9 @@ import cors from 'cors';
 import pg from 'pg';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import path from 'node:path';
-import { createHash, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
+import { createHash, randomBytes, createCipheriv, createDecipheriv, scryptSync, timingSafeEqual } from 'node:crypto';
+import { SignJWT } from 'jose';
+import { createLocalPool } from './local-db.js';
 import { fileURLToPath } from 'node:url';
 import { offlineSync } from './offline-sync.js';
 
@@ -12,12 +14,15 @@ const { Pool } = pg;
 const app = express();
 const port = Number(process.env.PORT || 8080);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const pool = new Pool({
+const LOCAL_MODE = process.env.LOCAL_MODE === 'true';
+const localDatabase = LOCAL_MODE ? await createLocalPool() : null;
+const pool = LOCAL_MODE ? localDatabase.pool : new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.DATABASE_URL?.includes('localhost') ? false : { rejectUnauthorized: false },
   max: 5,
   idleTimeoutMillis: 30000,
 });
+const localAuthSecret = localDatabase?.localAuthSecret || null;
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
@@ -26,10 +31,11 @@ const JWKS = jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : null;
 async function auth(req,res,next) {
   try {
     if (req.originalUrl.split('?')[0] === '/api/internal/monitoring/run' && process.env.MONITORING_WORKER_SECRET && req.headers.authorization === 'Bearer ' + process.env.MONITORING_WORKER_SECRET) return next();
-    if (!JWKS) return res.status(503).json({error:'NEON_AUTH_JWKS_URL is not configured'});
     const header=req.headers.authorization||'';
     if (!header.startsWith('Bearer ')) return res.status(401).json({error:'Sign in required'});
-    const {payload}=await jwtVerify(header.slice(7),JWKS);
+    const verificationKey = LOCAL_MODE ? new TextEncoder().encode(localAuthSecret) : JWKS;
+    if (!verificationKey) return res.status(503).json({error:'NEON_AUTH_JWKS_URL is not configured'});
+    const {payload}=await jwtVerify(header.slice(7),verificationKey);
     if (!payload.sub) return res.status(401).json({error:'Invalid user token'});
     req.userId=String(payload.sub);
     req.userEmail=typeof payload.email==='string'?payload.email.toLowerCase():null;
@@ -43,6 +49,32 @@ app.get('/api/health',asyncRoute(async(req,res)=>{
   await pool.query('select 1');
   res.json({ok:true,service:'ProjectHub API',database:'connected'});
 }));
+if (LOCAL_MODE) {
+  const signLocalToken = user => new SignJWT({ email: user.email, name: user.name })
+    .setProtectedHeader({ alg: 'HS256' }).setSubject(user.id).setIssuedAt().setExpirationTime('30d')
+    .sign(new TextEncoder().encode(localAuthSecret));
+  app.post('/api/local-auth/signup', asyncRoute(async (req,res) => {
+    const email=clean(req.body?.email)?.toLowerCase(), name=clean(req.body?.name)||email?.split('@')[0], password=String(req.body?.password||'');
+    if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return res.status(400).json({error:'Enter a valid email address.'});
+    if(password.length<8)return res.status(400).json({error:'Password must contain at least 8 characters.'});
+    const salt=randomBytes(16).toString('hex'), hash=scryptSync(password,salt,64).toString('hex');
+    try {
+      const q=await pool.query('insert into local_users(email,name,password_hash,password_salt) values($1,$2,$3,$4) returning id,email,name',[email,name,hash,salt]);
+      const user=q.rows[0], token=await signLocalToken(user);
+      res.status(201).json({token,user});
+    } catch(e) { if(e.code==='23505')return res.status(409).json({error:'An account with this email already exists on this PC.'}); throw e; }
+  }));
+  app.post('/api/local-auth/signin', asyncRoute(async (req,res) => {
+    const email=clean(req.body?.email)?.toLowerCase(), password=String(req.body?.password||'');
+    const q=await pool.query('select id,email,name,password_hash,password_salt from local_users where email=$1',[email]);
+    const user=q.rows[0];
+    if(!user)return res.status(401).json({error:'Email or password is incorrect.'});
+    const actual=scryptSync(password,user.password_salt,64), expected=Buffer.from(user.password_hash,'hex');
+    if(actual.length!==expected.length||!timingSafeEqual(actual,expected))return res.status(401).json({error:'Email or password is incorrect.'});
+    const safe={id:user.id,email:user.email,name:user.name}, token=await signLocalToken(safe);
+    res.json({token,user:safe});
+  }));
+}
 app.use('/api',auth);
 
 await pool.query(`create table if not exists offline_mutations (user_id text not null, mutation_id uuid not null, result jsonb not null, applied_at timestamptz not null default now(), primary key(user_id,mutation_id))`);
