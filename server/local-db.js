@@ -17,9 +17,10 @@ function normalize(result) {
  return { ...result, rows: result.rows || [], rowCount: Number.isInteger(result.rowCount) ? result.rowCount : (Number.isInteger(result.affectedRows) ? result.affectedRows : (result.rows || []).length) };
 }
 export async function createLocalPool() {
- const dataDir = path.resolve(process.env.LOCAL_DATA_DIR || './data/projecthub-db');
+ const dataRoot = path.resolve(process.env.LOCAL_DATA_DIR || './data/projecthub-db');
+ const dataDir = path.join(dataRoot, 'database');
  await mkdir(dataDir, { recursive: true });
- const keyPath = path.join(dataDir, 'auth-secret.key');
+ const keyPath = path.join(dataRoot, 'auth-secret.key');
  let secret;
  try { secret = (await readFile(keyPath, 'utf8')).trim(); }
  catch { secret = randomBytes(48).toString('hex'); await writeFile(keyPath, secret, { flag: 'wx', mode: 0o600 }); }
