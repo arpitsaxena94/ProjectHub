@@ -1,21 +1,25 @@
 # ProjectHub
 
-ProjectHub runs as a hosted web app and as a local Windows development app. Both modes use the same dedicated ProjectHub Neon database and Neon Managed Auth, so changes made in either mode appear in the same workspace.
+ProjectHub has two independent modes:
+
+- **Local mode:** React/Vite + local Express API + embedded PostgreSQL (PGlite) stored on this PC. Local accounts and workspace data stay in the local database. No Neon or Render connection is used.
+- **Online mode:** hosted on Render with Neon PostgreSQL and Neon Managed Auth.
 
 ## Run locally on Windows
 
 1. Install Node.js 20 LTS or newer.
 2. Clone/download this repository.
-3. Copy `.env.local.example` to `.env`.
-4. Put the dedicated ProjectHub Neon connection string in `DATABASE_URL`, and set the Neon Auth URLs shown in the template.
-5. Double-click `start-local.bat` (or run `npm install` and `npm run dev` in PowerShell).
-6. Open http://localhost:5173.
+3. Double-click `start-local.bat`. It creates `.env` from `.env.local.example` and installs dependencies on first run.
+4. Open http://localhost:5173.
+5. Create a local account on the first screen. This account is stored only on this PC.
 
-The local launcher starts Vite and the Express API. Keep its terminal window open while using the app. The API listens on port 8080.
+The local database is created automatically in `data/projecthub-db`; no MySQL/PostgreSQL server installation or Neon credentials are required. Do not delete this folder unless you intend to remove the local account and its workspace. Keep the terminal window open while using the app; close it to stop the local server.
+
+Local mode uses its own database and authentication. It does not automatically copy cloud projects into the local database, and local changes do not automatically sync to Neon. Use the hosted URL separately for the online workspace.
 
 ## Online mode
 
-Open https://projecthub-g03j.onrender.com. The hosted service uses the production Render environment and the same ProjectHub Neon database. Do not copy production secrets into source code or commit a real `.env` file.
+Open https://projecthub-g03j.onrender.com. Render uses the production environment and Neon database. Do not copy production secrets into source code or commit a real `.env` file.
 
 ## Install as an app
 
