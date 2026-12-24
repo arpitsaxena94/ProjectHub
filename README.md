@@ -31,6 +31,10 @@ After signing in and loading the workspace online once, ProjectHub stores a per-
 
 Activity, Members, Notifications, Automations, integrations and GitHub/Render/Neon dashboards remain snapshot/read-only or online-only while disconnected. The cache and queue are device/browser-specific; this is not a standalone local database and does not make a fresh sign-in possible offline. Conflicts or permission changes can prevent an operation from syncing; review the pending-sync status and reconnect to retry. For local offline-shell testing, use a production build (`npm run build` then `npm start`); the Vite development server does not register the service worker.
 
+## Android APK
+
+The Android app shell is configured with Capacitor and opens the hosted ProjectHub workspace at https://projecthub-g03j.onrender.com. It uses the same online account and cloud database as the website; an internet connection is required for live workspace data. GitHub Actions builds an installable debug APK from the `feature/android-apk` branch. Open the repository's Actions tab, select **Build ProjectHub Android APK**, and download the `ProjectHub-Android-debug` artifact after the run succeeds. Extract the ZIP to get `app-debug.apk`.
+
 ## Main commands
 
 ```powershell
@@ -44,3 +48,8 @@ npm run check
 ## Environment
 
 Required server settings: `DATABASE_URL`, `NEON_AUTH_JWKS_URL`. The frontend auth client uses `VITE_NEON_AUTH_URL` at build/dev time. Integration secrets belong in Render environment variables or the app's encrypted integration settings, never in Git.
+
+
+## Android APK build
+
+The Android debug APK is built by the `Build ProjectHub Android APK` workflow on the `feature/android-apk` branch. The launcher icon is sourced from `assets/projecthub-icon.svg`.

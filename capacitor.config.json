@@ -1,0 +1,12 @@
+{
+  "appId": "com.arpitsaxena94.projecthub",
+  "appName": "ProjectHub",
+  "webDir": "dist",
+  "server": {
+    "url": "https://projecthub-g03j.onrender.com",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
