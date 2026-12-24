@@ -1,43 +1,40 @@
 # ProjectHub
 
-A single-service React + Express project management app for the existing Neon `projecthub` database and Neon Managed Auth.
+ProjectHub runs as a hosted web app and as a local Windows development app. Both modes use the same dedicated ProjectHub Neon database and Neon Managed Auth, so changes made in either mode appear in the same workspace.
 
-## Included
-- Neon Auth email/password sign up, sign in, session restore and sign out
-- Overview dashboard with portfolio metrics
-- Projects: create, search, filter, update progress/status, delete
-- Tasks: create and update status
-- Milestones: create and list
-- Activity feed and project timeline view
-- Reports with project progress summary
-- Express API verifies Neon Auth JWT signatures using the branch JWKS endpoint
-- API ownership scoping using the authenticated user's `sub`
+## Run locally on Windows
 
-## Local setup (PowerShell)
+1. Install Node.js 20 LTS or newer.
+2. Clone/download this repository.
+3. Copy `.env.local.example` to `.env`.
+4. Put the dedicated ProjectHub Neon connection string in `DATABASE_URL`, and set the Neon Auth URLs shown in the template.
+5. Double-click `start-local.bat` (or run `npm install` and `npm run dev` in PowerShell).
+6. Open http://localhost:5173.
+
+The local launcher starts Vite and the Express API. Keep its terminal window open while using the app. The API listens on port 8080.
+
+## Online mode
+
+Open https://projecthub-g03j.onrender.com. The hosted service uses the production Render environment and the same ProjectHub Neon database. Do not copy production secrets into source code or commit a real `.env` file.
+
+## Install as an app
+
+ProjectHub includes a web app manifest, icon and service worker. In a supported browser, open the online site and use the browser's Install app option. The service worker caches the application shell and previously loaded same-origin static assets.
+
+## Offline limitations
+
+The offline cache keeps the app shell available when connectivity drops, but sign-in, API requests, integrations, GitHub/Render/Neon dashboards and database writes still require an internet connection to Neon/Render. Offline editing with a local database and conflict-safe cloud synchronization is not enabled yet; this release does not pretend queued offline edits are synced.
+
+## Main commands
+
 ```powershell
-Copy-Item .env.example .env
-# Edit .env and set DATABASE_URL to the ProjectHub Neon connection string
 npm install
 npm run dev
+npm run build
+npm start
+npm run check
 ```
-Open http://localhost:5173
 
-## Render
-Create a new Web Service from this repository:
-- Runtime: Node
-- Build: `npm install && npm run build`
-- Start: `npm start`
-- Plan: Free
-- Region: Singapore
-- Environment: `DATABASE_URL` (secret connection string), `NEON_AUTH_JWKS_URL`, `VITE_NEON_AUTH_URL`
+## Environment
 
-Vite embeds `VITE_*` variables at build time, so set `VITE_NEON_AUTH_URL` before build. `render.yaml` is included as a starting Blueprint.
-
-## Database
-This app expects the previously created ProjectHub tables:
-`projects`, `project_tasks`, `project_milestones`, `project_activity`, `project_tags`, `project_tag_links`.
-
-It does not run migrations automatically and does not modify other projects. `DATABASE_URL` must point only to the dedicated ProjectHub database.
-
-## Important verification note
-Database CRUD was previously tested independently. This source has not yet been deployed or browser end-to-end tested. Do not treat a successful build as proof that live login or production CRUD works.
+Required server settings: `DATABASE_URL`, `NEON_AUTH_JWKS_URL`. The frontend auth client uses `VITE_NEON_AUTH_URL` at build/dev time. Integration secrets belong in Render environment variables or the app's encrypted integration settings, never in Git.
