@@ -87,6 +87,24 @@ await pool.query(`create table if not exists external_integrations (
  primary key(user_id,provider)
 )`);
 await pool.query("alter table external_integrations add column if not exists base_url text");
+await pool.query(`create table if not exists monitoring_alerts (
+ id uuid primary key default gen_random_uuid(),
+ user_id text not null,
+ provider varchar(40) not null,
+ fingerprint varchar(240) not null,
+ severity varchar(20) not null default 'warning' check (severity in ('info','warning','critical')),
+ title varchar(240) not null,
+ message text not null,
+ status varchar(20) not null default 'active' check (status in ('active','acknowledged','resolved')),
+ occurrence_count integer not null default 1,
+ first_seen_at timestamptz not null default now(),
+ last_seen_at timestamptz not null default now(),
+ acknowledged_at timestamptz,
+ resolved_at timestamptz,
+ unique(user_id,fingerprint)
+ )`);
+await pool.query('create index if not exists monitoring_alerts_user_status_idx on monitoring_alerts(user_id,status,last_seen_at desc)');
+
 await pool.query('alter table projects add column if not exists github_repo_full_name text');
 await pool.query('alter table projects add column if not exists github_url text');
 await pool.query('alter table projects add column if not exists github_default_branch text');
@@ -323,6 +341,36 @@ app.delete('/api/automations/:id',asyncRoute(async(req,res)=>{
  res.json({deleted:true});
 }));
 
+app.get('/api/monitoring/alerts',asyncRoute(async(req,res)=>{
+ const q=await pool.query("select id,provider,fingerprint,severity,title,message,status,occurrence_count,first_seen_at,last_seen_at,acknowledged_at,resolved_at from monitoring_alerts where user_id=$1 order by case status when 'active' then 0 when 'acknowledged' then 1 else 2 end,last_seen_at desc limit 100",[req.userId]);
+ res.json({items:q.rows,active:q.rows.filter(x=>x.status==='active').length});
+}));
+app.post('/api/monitoring/check',asyncRoute(async(req,res)=>{
+ const allowed=new Set(['render','neon','github','linear','stripe','posthog']);
+ const checked=Array.isArray(req.body?.checkedProviders)?req.body.checkedProviders.filter(x=>allowed.has(x)):[];
+ const alerts=Array.isArray(req.body?.alerts)?req.body.alerts.slice(0,100):[];
+ const client=await pool.connect();let created=0;
+ try{await client.query('begin');
+  for(const a of alerts){if(!allowed.has(a.provider)||typeof a.fingerprint!=='string'||!a.fingerprint||typeof a.title!=='string'||typeof a.message!=='string')continue;
+   const severity=['info','warning','critical'].includes(a.severity)?a.severity:'warning';
+   const q=await client.query(`insert into monitoring_alerts(user_id,provider,fingerprint,severity,title,message,status,first_seen_at,last_seen_at,occurrence_count)
+    values($1,$2,$3,$4,$5,$6,'active',now(),now(),1)
+    on conflict(user_id,fingerprint) do update set severity=excluded.severity,title=excluded.title,message=excluded.message,status='active',last_seen_at=now(),occurrence_count=case when monitoring_alerts.status='resolved' then 1 else monitoring_alerts.occurrence_count+1 end,resolved_at=null,acknowledged_at=null
+    returning (xmax=0) as inserted`,[req.userId,a.provider,a.fingerprint.slice(0,240),severity,a.title.slice(0,240),a.message.slice(0,2000)]);
+   if(q.rows[0]?.inserted)created++;
+  }
+  for(const provider of checked){const activeForProvider=alerts.filter(a=>a.provider===provider&&typeof a.fingerprint==='string').map(a=>a.fingerprint.slice(0,240));
+   await client.query(`update monitoring_alerts set status='resolved',resolved_at=now() where user_id=$1 and provider=$2 and status in ('active','acknowledged') and not (fingerprint=any($3::varchar[]))`,[req.userId,provider,activeForProvider]);
+  }
+  await client.query('commit');
+ }catch(e){await client.query('rollback');throw e;}finally{client.release();}
+ res.json({ok:true,created,checkedProviders:checked.length});
+}));
+app.post('/api/monitoring/alerts/:id/acknowledge',asyncRoute(async(req,res)=>{
+ const q=await pool.query("update monitoring_alerts set status='acknowledged',acknowledged_at=now() where id=$1 and user_id=$2 and status='active' returning id",[req.params.id,req.userId]);
+ if(!q.rowCount)return res.status(404).json({error:'Active alert not found'});
+ res.json({acknowledged:true});
+}));
 app.get('/api/notifications',asyncRoute(async(req,res)=>{
  const q=await pool.query("select a.id,a.project_id,a.actor_id,a.action,a.entity_type,a.entity_id,a.details,a.created_at,p.name as project_name,(r.activity_id is not null) as is_read from project_activity a join projects p on p.id=a.project_id left join project_notification_reads r on r.activity_id=a.id and r.user_id=$1 where (p.owner_id=$1 or p.id in (select project_id from project_members where user_id=$1 and status='active')) and a.actor_id<>$1 order by a.created_at desc limit 50",[req.userId]);
  res.json({items:q.rows,unread:q.rows.filter(x=>!x.is_read).length});
