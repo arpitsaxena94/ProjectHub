@@ -3,14 +3,14 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 
-function mutex() {
+function createMutex() {
  let tail = Promise.resolve();
- return async fn => {
+ return async function acquire() {
   let release;
   const previous = tail;
   tail = new Promise(resolve => { release = resolve; });
   await previous;
-  try { return await fn(); } finally { release(); }
+  return release;
  };
 }
 function normalize(result) {
@@ -27,24 +27,18 @@ export async function createLocalPool() {
  await db.waitReady;
  const schema = await readFile(new URL('./local-schema.sql', import.meta.url), 'utf8');
  await db.exec(schema);
- const runExclusive = mutex();
+ const acquire = createMutex();
  const pool = {
-  query: (sql, params = []) => runExclusive(async () => normalize(await db.query(sql, params))),
+  query: async (sql, params = []) => {
+   const release = await acquire();
+   try { return normalize(await db.query(sql, params)); } finally { release(); }
+  },
   connect: async () => {
+   const release = await acquire();
    let released = false;
-   let unlock;
-   await runExclusive(async () => {
-    // Hold the serialized connection until release; transaction statements cannot interleave.
-    let done;
-    const gate = new Promise(resolve => { done = resolve; });
-    unlock = done;
-    const previous = pool._held;
-    pool._held = gate;
-    if (previous) await previous;
-   });
    return {
     query: async (sql, params = []) => normalize(await db.query(sql, params)),
-    release: () => { if (!released) { released = true; unlock?.(); } }
+    release: () => { if (!released) { released = true; release(); } }
    };
   },
   end: () => db.close()
