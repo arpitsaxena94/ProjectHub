@@ -49,7 +49,8 @@ npm run check
 
 Required server settings: `DATABASE_URL`, `NEON_AUTH_JWKS_URL`. The frontend auth client uses `VITE_NEON_AUTH_URL` at build/dev time. Integration secrets belong in Render environment variables or the app's encrypted integration settings, never in Git.
 
-
 ## Android APK build
 
 The Android debug APK is built by the `Build ProjectHub Android APK` workflow on the `feature/android-apk` branch. The launcher icon is sourced from `assets/projecthub-icon.svg`.
+
+Build refresh: 2026-12-24.
