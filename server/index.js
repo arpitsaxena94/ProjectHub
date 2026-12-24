@@ -41,6 +41,18 @@ app.get('/api/health',asyncRoute(async(req,res)=>{
 }));
 app.use('/api',auth);
 
+// Project member directory and pending invitation records.
+await pool.query(`create table if not exists project_members (
+ id uuid primary key default gen_random_uuid(),
+ project_id uuid not null references projects(id) on delete cascade,
+ display_name varchar(160) not null,
+ email varchar(320) not null,
+ role varchar(20) not null default 'member' check (role in ('admin','member','viewer')),
+ status varchar(20) not null default 'invited' check (status in ('invited','active')),
+ created_at timestamptz not null default now(),
+ unique(project_id,email)
+)`);
+
 app.get('/api/projects',asyncRoute(async(req,res)=>{
  const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,created_at,updated_at from projects where owner_id=$1 order by updated_at desc nulls last,created_at desc`,[req.userId]);
  res.json({items:q.rows});
@@ -70,6 +82,27 @@ app.delete('/api/projects/:id',asyncRoute(async(req,res)=>{
  if(!q.rowCount)return res.status(404).json({error:'Project not found'});
  res.json({deleted:true});
 }));
+app.get('/api/members',asyncRoute(async(req,res)=>{
+ const q=await pool.query(`select m.id,m.project_id,m.display_name,m.email,m.role,m.status,m.created_at,p.name as project_name from project_members m join projects p on p.id=m.project_id where p.owner_id=$1 order by p.name,m.display_name`,[req.userId]);
+ res.json({items:q.rows});
+}));
+app.post('/api/projects/:id/members',asyncRoute(async(req,res)=>{
+ const b=req.body||{},email=clean(b.email)?.toLowerCase(),name=clean(b.display_name),role=clean(b.role)||'member';
+ if(!email||!/^\\S+@\\S+\\.\\S+$/.test(email)||!name)return res.status(400).json({error:'Valid member name and email are required'});
+ if(!['admin','member','viewer'].includes(role))return res.status(400).json({error:'Invalid member role'});
+ const owns=await pool.query('select id from projects where id=$1 and owner_id=$2',[req.params.id,req.userId]);
+ if(!owns.rowCount)return res.status(404).json({error:'Project not found'});
+ const q=await pool.query(`insert into project_members(project_id,display_name,email,role) values($1,$2,$3,$4) on conflict(project_id,email) do update set display_name=excluded.display_name,role=excluded.role returning *`,[req.params.id,name,email,role]);
+ await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[req.params.id,req.userId,'Added project member','member',q.rows[0].id,JSON.stringify({email,role})]);
+ res.status(201).json({item:q.rows[0]});
+}));
+app.delete('/api/members/:id',asyncRoute(async(req,res)=>{
+ const q=await pool.query(`delete from project_members m using projects p where m.project_id=p.id and m.id=$1 and p.owner_id=$2 returning m.id,m.project_id,m.email`,[req.params.id,req.userId]);
+ if(!q.rowCount)return res.status(404).json({error:'Member not found'});
+ await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].project_id,req.userId,'Removed project member','member',q.rows[0].id,JSON.stringify({email:q.rows[0].email})]);
+ res.json({deleted:true});
+}));
+
 app.get('/api/tasks',asyncRoute(async(req,res)=>{
  const q=await pool.query(`select t.* from project_tasks t join projects p on p.id=t.project_id where p.owner_id=$1 order by t.due_date nulls last,t.created_at desc`,[req.userId]);
  res.json({items:q.rows});
