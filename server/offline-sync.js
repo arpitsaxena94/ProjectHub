@@ -45,7 +45,7 @@ export function offlineSync(pool, clean) {
              values($1,$2,$3,$4,$5,$6,'on_track',$7,$8,$9,$10) returning *`,
             [b.id, req.userId, clean(b.name), clean(b.description)||'', clean(b.category)||'General', status, priority, Math.min(100,Math.max(0,Number(b.progress)||0)), b.start_date||null, b.due_date||null]
           );
-          await db.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,'Created project','project',$1,$3::jsonb)`, [q.rows[0].id, req.userId, JSON.stringify({name:q.rows[0].name})]);
+          await db.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1::uuid,$2,'Created project','project',$1::text,$3::jsonb)`, [q.rows[0].id, req.userId, JSON.stringify({name:q.rows[0].name})]);
           result = { item: q.rows[0] };
         } else if (projectId) {
           if (method === 'DELETE') {
@@ -59,7 +59,7 @@ export function offlineSync(pool, clean) {
             const q=await db.query(`update projects set name=$1,description=$2,category=$3,status=$4,priority=$5,progress=$6,start_date=$7,due_date=$8,updated_at=now() where id=$9 and owner_id=$10 returning *`,
               [clean(b.name),clean(b.description)||'',clean(b.category)||'General',status,priority,Math.min(100,Math.max(0,Number(b.progress)||0)),b.start_date||null,b.due_date||null,projectId,req.userId]);
             if (!q.rowCount) throw new Error('Project not found or permission denied');
-            await db.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,'Updated project','project',$1,$3::jsonb)`,[projectId,req.userId,JSON.stringify({name:q.rows[0].name})]);
+            await db.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1::uuid,$2,'Updated project','project',$1::text,$3::jsonb)`,[projectId,req.userId,JSON.stringify({name:q.rows[0].name})]);
             result={item:q.rows[0]};
           }
         } else if (route === '/tasks' && method === 'POST') {
