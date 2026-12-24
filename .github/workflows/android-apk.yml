@@ -8,6 +8,7 @@ on:
     paths:
       - "package.json"
       - "capacitor.config.json"
+      - "assets/projecthub-icon.svg"
       - ".github/workflows/android-apk.yml"
       - "README.md"
 
@@ -41,6 +42,43 @@ jobs:
 
       - name: Generate Android project
         run: npx cap add android
+
+      - name: Generate ProjectHub launcher icons
+        run: |
+          python -m pip install --quiet pillow cairosvg
+          python - <<'PY'
+          from PIL import Image
+          import cairosvg, os
+          os.makedirs('/tmp/projecthub-icon', exist_ok=True)
+          cairosvg.svg2png(url='assets/projecthub-icon.svg', write_to='/tmp/projecthub-icon/icon.png', output_width=1024, output_height=1024)
+          source = Image.open('/tmp/projecthub-icon/icon.png').convert('RGBA')
+          res = 'android/app/src/main/res'
+          for density, scale in [('mdpi',1),('hdpi',1.5),('xhdpi',2),('xxhdpi',3),('xxxhdpi',4)]:
+              folder = os.path.join(res, 'mipmap-' + density)
+              os.makedirs(folder, exist_ok=True)
+              size = int(48*scale)
+              source.resize((size,size), Image.Resampling.LANCZOS).save(os.path.join(folder,'ic_launcher.png'))
+              source.resize((size,size), Image.Resampling.LANCZOS).save(os.path.join(folder,'ic_launcher_round.png'))
+              adaptive = int(108*scale)
+              fg = Image.new('RGBA',(adaptive,adaptive),(0,0,0,0))
+              artwork = source.resize((adaptive,adaptive),Image.Resampling.LANCZOS)
+              fg.alpha_composite(artwork)
+              fg.save(os.path.join(folder,'ic_launcher_foreground.png'))
+          anydpi = os.path.join(res,'mipmap-anydpi-v26')
+          values = os.path.join(res,'values')
+          os.makedirs(anydpi,exist_ok=True)
+          os.makedirs(values,exist_ok=True)
+          xml = '''<?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          '''
+          open(os.path.join(anydpi,'ic_launcher.xml'),'w').write(xml)
+          open(os.path.join(anydpi,'ic_launcher_round.xml'),'w').write(xml)
+          open(os.path.join(values,'ic_launcher_background.xml'),'w').write('''<?xml version="1.0" encoding="utf-8"?>
+          <resources><color name="ic_launcher_background">#06194A</color></resources>''')
+          PY
 
       - name: Sync Capacitor
         run: npx cap sync android
