@@ -57,9 +57,11 @@ async function api(path,opts={}){
   if(method==='POST'&&!body.id)body.id=newLocalId();
   const mutation={mutationId:newLocalId(),userId:String(userId),method,path,body,createdAt:new Date().toISOString()};
   await enqueueMutation(mutation);
+  setPendingSyncCount((count)=>count+1);
   if(navigator.onLine&&!session?.offlineOnly){
    try{
     const results=await syncPendingMutations(userId);
+    setPendingSyncCount((count)=>Math.max(0,count-results.filter(x=>x.ok).length));
     const own=results.find(x=>x.mutationId===mutation.mutationId);
     if(own?.ok)return own;
     if(own&&!own.ok)throw new Error(own.error||'Change could not be synced');
