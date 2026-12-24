@@ -1,6 +1,6 @@
 import React, {useEffect,useMemo,useState} from 'react';
 import { authClient } from './auth';
-import { LayoutDashboard,FolderKanban,CheckSquare,CalendarDays,ChartNoAxesCombined,Settings,Plus,Search,LogOut,Menu,Activity,Clock3,Target,ArrowUpRight,Trash2, X, ListTodo, CircleDot, Pencil, Users, Bell, CheckCheck, Download, FileJson, FileSpreadsheet, Repeat, Play, Pause, Github, RefreshCw, ExternalLink, ShieldCheck, GitBranch as GitBranchIcon, Tag as TagIcon, Users } from 'lucide-react';
+import { LayoutDashboard,FolderKanban,CheckSquare,CalendarDays,ChartNoAxesCombined,Settings,Plus,Search,LogOut,Menu,Activity,Clock3,Target,ArrowUpRight,Trash2, X, ListTodo, CircleDot, Pencil, Users, Bell, CheckCheck, Download, FileJson, FileSpreadsheet, Repeat, Play, Pause, Github, RefreshCw, ExternalLink, ShieldCheck, GitBranch as GitBranchIcon, Tag as TagIcon } from 'lucide-react';
 
 const nav=[['Overview',LayoutDashboard],['Projects',FolderKanban],['Tasks',CheckSquare],['Calendar',CalendarDays],['Timeline',CalendarDays],['Reports',ChartNoAxesCombined],['Notifications',Bell],['Automations',Repeat],['GitHub',Github],['Data Export',Download]];
 
