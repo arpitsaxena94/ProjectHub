@@ -25,7 +25,7 @@ Open https://projecthub-g03j.onrender.com. Render uses the production environmen
 
 ProjectHub includes a web app manifest, icon and service worker. In a supported browser, open the online site and use the browser's Install app option. The service worker caches the application shell and previously loaded same-origin static assets. After signing in and loading the workspace online once, ProjectHub stores a per-account workspace snapshot in browser IndexedDB.
 
-## Offline workspace and sync
+## Browser offline cache and cloud sync (online account mode)
 
 After signing in and loading the workspace online once, ProjectHub stores a per-account snapshot in browser IndexedDB. If the device goes offline, the cached workspace can be reopened and **Projects, Tasks and Milestones can be created, edited and deleted locally**. These changes are stored in a durable per-device queue and are replayed in order when internet returns and the same account is authenticated again. The server checks the signed-in user's permissions and uses mutation IDs to make retries idempotent; failed operations remain queued instead of being silently discarded.
 
