@@ -6,6 +6,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import path from 'node:path';
 import { createHash, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { offlineSync } from './offline-sync.js';
 
 const { Pool } = pg;
 const app = express();
@@ -43,6 +44,9 @@ app.get('/api/health',asyncRoute(async(req,res)=>{
   res.json({ok:true,service:'ProjectHub API',database:'connected'});
 }));
 app.use('/api',auth);
+
+await pool.query(`create table if not exists offline_mutations (user_id text not null, mutation_id uuid not null, result jsonb not null, applied_at timestamptz not null default now(), primary key(user_id,mutation_id))`);
+app.post('/api/offline/sync',asyncRoute(offlineSync(pool,clean)));
 
 // Project member directory and pending invitation records.
 await pool.query(`create table if not exists project_members (
