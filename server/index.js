@@ -76,6 +76,19 @@ if (LOCAL_MODE) {
   }));
 }
 app.use('/api',auth);
+await pool.query('alter table project_tasks add column if not exists start_date date');
+await pool.query(`create table if not exists task_dependencies (
+ id uuid primary key default gen_random_uuid(),
+ project_id uuid not null references projects(id) on delete cascade,
+ predecessor_task_id uuid not null references project_tasks(id) on delete cascade,
+ successor_task_id uuid not null references project_tasks(id) on delete cascade,
+ created_by text not null,
+ created_at timestamptz not null default now(),
+ constraint task_dependencies_no_self check (predecessor_task_id <> successor_task_id),
+ unique(predecessor_task_id,successor_task_id)
+ )`);
+await pool.query('create index if not exists task_dependencies_project_idx on task_dependencies(project_id)');
+
 
 app.get('/api/ai/status',asyncRoute(async(req,res)=>{
  const providers={openai:Boolean(process.env.OPENAI_API_KEY),gemini:Boolean(process.env.GEMINI_API_KEY),claude:Boolean(process.env.ANTHROPIC_API_KEY)};
@@ -322,7 +335,7 @@ app.post('/api/tasks',asyncRoute(async(req,res)=>{
  if(!['owner','admin','member'].includes(role))return res.status(403).json({error:'Viewer role cannot create tasks'});
  const priority=clean(b.priority)||'medium';
  if(!['low','medium','high','critical'].includes(priority))return res.status(400).json({error:'Invalid task priority'});
- const q=await pool.query(`insert into project_tasks(project_id,title,description,priority,status,due_date) values($1,$2,$3,$4,'todo',$5) returning *`,[b.project_id,clean(b.title),clean(b.description)||'',priority,b.due_date||null]);
+ const q=await pool.query(`insert into project_tasks(project_id,title,description,priority,status,start_date,due_date) values($1,$2,$3,$4,'todo',$5,$6) returning *`,[b.project_id,clean(b.title),clean(b.description)||'',priority,b.start_date||null,b.due_date||null]);
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[b.project_id,req.userId,'Added task','task',q.rows[0].id,JSON.stringify({title:q.rows[0].title})]);
  res.status(201).json({item:q.rows[0]});
 }));
@@ -332,8 +345,8 @@ app.put('/api/tasks/:id',asyncRoute(async(req,res)=>{
  const priority=clean(b.priority)||'medium', status=clean(b.status)||'todo';
  if(!['low','medium','high','critical'].includes(priority))return res.status(400).json({error:'Invalid task priority'});
  if(!['todo','in_progress','review','done','cancelled'].includes(status))return res.status(400).json({error:'Invalid task status'});
- const q=await pool.query(`update project_tasks t set title=$1,description=$2,priority=$3,status=$4,due_date=$5,updated_at=now() from projects p where t.project_id=p.id and t.id=$6 and (p.owner_id=$7 or exists(select 1 from project_members pm where pm.project_id=p.id and pm.user_id=$7 and pm.status='active' and pm.role in ('admin','member'))) returning t.*`,
- [clean(b.title),clean(b.description)||'',priority,status,b.due_date||null,req.params.id,req.userId]);
+ const q=await pool.query(`update project_tasks t set title=$1,description=$2,priority=$3,status=$4,start_date=$5,due_date=$6,updated_at=now() from projects p where t.project_id=p.id and t.id=$7 and (p.owner_id=$8 or exists(select 1 from project_members pm where pm.project_id=p.id and pm.user_id=$8 and pm.status='active' and pm.role in ('admin','member'))) returning t.*`,
+ [clean(b.title),clean(b.description)||'',priority,status,b.start_date||null,b.due_date||null,req.params.id,req.userId]);
  if(!q.rowCount)return res.status(404).json({error:'Task not found'});
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].project_id,req.userId,'Updated task','task',q.rows[0].id,JSON.stringify({title:q.rows[0].title,status:q.rows[0].status})]);
  res.json({item:q.rows[0]});
@@ -349,6 +362,31 @@ app.patch('/api/tasks/:id',asyncRoute(async(req,res)=>{
  const q=await pool.query(`update project_tasks t set status=$1,updated_at=now() from projects p where t.project_id=p.id and t.id=$2 and (p.owner_id=$3 or exists(select 1 from project_members pm where pm.project_id=p.id and pm.user_id=$3 and pm.status='active' and pm.role in ('admin','member'))) returning t.*`,[status,req.params.id,req.userId]);
  if(!q.rowCount)return res.status(404).json({error:'Task not found'});
  res.json({item:q.rows[0]});
+}));
+
+app.get('/api/task-dependencies',asyncRoute(async(req,res)=>{
+ const q=await pool.query(`select d.id,d.project_id,d.predecessor_task_id,d.successor_task_id,d.created_at from task_dependencies d join projects p on p.id=d.project_id where p.owner_id=$1 or p.id in (select project_id from project_members where user_id=$1 and status='active') order by d.created_at`,[req.userId]);
+ res.json({items:q.rows});
+}));
+app.post('/api/task-dependencies',asyncRoute(async(req,res)=>{
+ const predecessor=clean(req.body?.predecessor_task_id), successor=clean(req.body?.successor_task_id);
+ if(!predecessor||!successor||predecessor===successor)return res.status(400).json({error:'Choose two different tasks.'});
+ const pair=await pool.query(`select a.id as predecessor_id,b.id as successor_id,a.project_id from project_tasks a join project_tasks b on b.project_id=a.project_id where a.id=$1 and b.id=$2`,[predecessor,successor]);
+ if(!pair.rowCount)return res.status(400).json({error:'Both tasks must belong to the same project.'});
+ const projectId=pair.rows[0].project_id, role=await projectRole(projectId,req.userId);
+ if(!role)return res.status(404).json({error:'Project not found.'});
+ if(!['owner','admin','member'].includes(role))return res.status(403).json({error:'Viewer role cannot change dependencies.'});
+ const cycle=await pool.query(`with recursive reachable(task_id) as (select successor_task_id from task_dependencies where predecessor_task_id=$1 union select d.successor_task_id from task_dependencies d join reachable r on d.predecessor_task_id=r.task_id) select 1 from reachable where task_id=$2 limit 1`,[successor,predecessor]);
+ if(cycle.rowCount)return res.status(409).json({error:'This dependency would create a circular task sequence.'});
+ try{
+  const q=await pool.query(`insert into task_dependencies(project_id,predecessor_task_id,successor_task_id,created_by) values($1,$2,$3,$4) returning *`,[projectId,predecessor,successor,req.userId]);
+  res.status(201).json({item:q.rows[0]});
+ }catch(e){if(e.code==='23505')return res.status(409).json({error:'That dependency already exists.'});throw e;}
+}));
+app.delete('/api/task-dependencies/:id',asyncRoute(async(req,res)=>{
+ const q=await pool.query(`delete from task_dependencies d using projects p where d.project_id=p.id and d.id=$1 and (p.owner_id=$2 or exists(select 1 from project_members pm where pm.project_id=p.id and pm.user_id=$2 and pm.status='active' and pm.role in ('admin','member'))) returning d.id`,[req.params.id,req.userId]);
+ if(!q.rowCount)return res.status(404).json({error:'Dependency not found.'});
+ res.json({deleted:true});
 }));
 app.get('/api/milestones',asyncRoute(async(req,res)=>{
  const q=await pool.query(`select m.* from project_milestones m join projects p on p.id=m.project_id where p.owner_id=$1 or p.id in (select project_id from project_members where user_id=$1 and status='active') order by m.due_date nulls last`,[req.userId]);
