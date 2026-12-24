@@ -114,7 +114,22 @@ async function api(path,opts={}){
  async function submitAuth(e){e.preventDefault();setAuthError('');setAuthNotice('');setAuthBusy(true);try{let r=authMode==='signup'?await authClient.signUp.email({email,password,name:fullName||email.split('@')[0]}):await authClient.signIn.email({email,password});if(r?.error)throw new Error(r.error.message||'Authentication failed');const s=await authClient.getSession();setSession(s?.data?.session||null);}catch(e){setAuthError(e.message);}finally{setAuthBusy(false);}}
  async function requestPasswordReset(e){e.preventDefault();setAuthError('');setAuthNotice('');if(import.meta.env.VITE_LOCAL_MODE==='true'){setAuthError('Password reset is not available in local-only mode. Open the online ProjectHub site to reset your account password.');return;}setAuthBusy(true);try{const r=await authClient.requestPasswordReset({email,redirectTo:window.location.origin+'/'});if(r?.error)throw new Error(r.error.message||'Could not send password reset email.');setAuthNotice('If an account exists for this email, a password reset link has been sent. Please check your inbox and spam folder.');}catch(e){setAuthError(e.message||'Could not send password reset email.');}finally{setAuthBusy(false);}}
  async function submitNewPassword(e){e.preventDefault();setAuthError('');setAuthNotice('');if(password.length<8){setAuthError('Password must be at least 8 characters.');return;}if(password!==confirmPassword){setAuthError('The passwords do not match.');return;}setAuthBusy(true);try{const r=await authClient.resetPassword({newPassword:password,token:resetToken});if(r?.error)throw new Error(r.error.message||'Password reset link is invalid or expired.');window.history.replaceState({},'',window.location.pathname);setResetToken('');setPassword('');setConfirmPassword('');setAuthMode('signin');setAuthNotice('Password updated successfully. You can now sign in with your new password.');}catch(e){setAuthError(e.message||'Password reset failed. Request a new reset link.');}finally{setAuthBusy(false);}}
- async function signout(){await authClient.signOut();setSession(null);setProjects([]);setTasks([]);}
+ async function signout(){
+  setAuthError('');
+  setAuthBusy(true);
+  try{
+   const result=await authClient.signOut();
+   if(result?.error)throw new Error(result.error.message||'Sign out request failed.');
+  }catch(e){
+   setAuthError(e?.message||'Sign out request failed. Your local session has been cleared.');
+  }finally{
+   try{localStorage.removeItem('projecthub:last-user');}catch{}
+   setSession(null);
+   setProjects([]);setTasks([]);setMilestones([]);setTaskDependencies([]);
+   setActivity([]);setNotifications([]);setAutomations([]);setMembers([]);
+   setPage('Overview');setMobileNav(false);setAuthBusy(false);
+  }
+ }
  const categories=useMemo(()=>[...new Set(projects.map(p=>(p.category||'General').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b)),[projects]);
  const filtered=useMemo(()=>{const q=query.trim().toLowerCase();const rows=projects.filter(p=>[p.name,p.description,p.category].some(v=>String(v||'').toLowerCase().includes(q))&&(filter==='all'||p.status===filter)&&(projectPriority==='all'||p.priority===projectPriority)&&(projectCategory==='all'||(p.category||'General')===projectCategory));const dateVal=v=>v?new Date(String(v).slice(0,10)+'T00:00:00').getTime():Number.MAX_SAFE_INTEGER;return rows.sort((a,b)=>projectSort==='name'?String(a.name||'').localeCompare(String(b.name||'')):projectSort==='progress'?((b.progress||0)-(a.progress||0)):projectSort==='due'?dateVal(a.due_date)-dateVal(b.due_date):projectSort==='priority'?({critical:0,high:1,medium:2,low:3}[a.priority]??4)-({critical:0,high:1,medium:2,low:3}[b.priority]??4):(new Date(b.updated_at||b.created_at||0).getTime()||0)-(new Date(a.updated_at||a.created_at||0).getTime()||0));},[projects,query,filter,projectPriority,projectCategory,projectSort]);
  const done=tasks.filter(t=>t.status==='done').length,active=projects.filter(p=>p.status==='active').length,avg=projects.length?Math.round(projects.reduce((s,p)=>s+(p.progress||0),0)/projects.length):0;
