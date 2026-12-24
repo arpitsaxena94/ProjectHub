@@ -472,4 +472,4 @@ app.use('/api', (err,req,res,next)=>{console.error(err);res.status(500).json({er
 const dist=path.resolve(__dirname,'../dist');
 app.use(express.static(dist));
 app.get('*',(req,res)=>res.sendFile(path.join(dist,'index.html')));
-app.listen(port,()=>console.log(`ProjectHub listening on ${port}`));
+app.listen(port,'0.0.0.0',()=>console.log(`ProjectHub listening on ${port}`));
