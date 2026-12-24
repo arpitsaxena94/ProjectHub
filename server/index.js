@@ -60,7 +60,7 @@ await pool.query(`create table if not exists project_members (
 await pool.query('alter table project_members add column if not exists user_id text');
 await pool.query('alter table project_members add column if not exists invite_token_hash text');
 await pool.query('alter table project_members add column if not exists invite_expires_at timestamptz');
-await pool.query('create table if not exists project_notification_reads (user_id text not null, activity_id uuid not null references project_activity(id) on delete cascade, read_at timestamptz not null default now(), primary key(user_id,activity_id))');
+await pool.query('create table if not exists project_notification_reads (user_id text not null, activity_id bigint not null references project_activity(id) on delete cascade, read_at timestamptz not null default now(), primary key(user_id,activity_id))');
 
 async function projectRole(projectId,userId) {
  const q=await pool.query(`select case when p.owner_id=$2 then 'owner' else m.role end as role from projects p left join project_members m on m.project_id=p.id and m.user_id=$2 and m.status='active' where p.id=$1 and (p.owner_id=$2 or m.user_id=$2) limit 1`,[projectId,userId]);
