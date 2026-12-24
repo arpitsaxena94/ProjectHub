@@ -99,7 +99,7 @@ app.post('/api/projects/:id/members',asyncRoute(async(req,res)=>{
  const token=randomBytes(32).toString('hex'),hash=createHash('sha256').update(token).digest('hex');
  const q=await pool.query(`insert into project_members(project_id,display_name,email,role,status,user_id,invite_token_hash,invite_expires_at) values($1,$2,$3,$4,'invited',null,$5,now()+interval '7 days') on conflict(project_id,email) do update set display_name=excluded.display_name,role=excluded.role,status='invited',user_id=null,invite_token_hash=excluded.invite_token_hash,invite_expires_at=excluded.invite_expires_at returning id,project_id,display_name,email,role,status,created_at`,[req.params.id,name,email,role,hash]);
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[req.params.id,req.userId,'Invited project member','member',q.rows[0].id,JSON.stringify({email,role})]);
- const origin=(req.headers.origin||'').replace(/\\/$/,'');
+ const origin=req.headers.origin||'';
  res.status(201).json({item:q.rows[0],invite_url:origin?origin+'/?invite='+token:null,expires_in_days:7});
 }));
 app.post('/api/invitations/accept',asyncRoute(async(req,res)=>{
