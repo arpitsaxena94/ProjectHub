@@ -4,6 +4,7 @@ import cors from 'cors';
 import pg from 'pg';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import path from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const { Pool } = pg;
@@ -29,6 +30,7 @@ async function auth(req,res,next) {
     const {payload}=await jwtVerify(header.slice(7),JWKS);
     if (!payload.sub) return res.status(401).json({error:'Invalid user token'});
     req.userId=String(payload.sub);
+    req.userEmail=typeof payload.email==='string'?payload.email.toLowerCase():null;
     next();
   } catch(e) { return res.status(401).json({error:'Session expired or invalid. Please sign in again.'}); }
 }
@@ -49,12 +51,18 @@ await pool.query(`create table if not exists project_members (
  email varchar(320) not null,
  role varchar(20) not null default 'member' check (role in ('admin','member','viewer')),
  status varchar(20) not null default 'invited' check (status in ('invited','active')),
+ user_id text,
+ invite_token_hash text,
+ invite_expires_at timestamptz,
  created_at timestamptz not null default now(),
  unique(project_id,email)
-)`);
+ )`);
+await pool.query('alter table project_members add column if not exists user_id text');
+await pool.query('alter table project_members add column if not exists invite_token_hash text');
+await pool.query('alter table project_members add column if not exists invite_expires_at timestamptz');
 
 app.get('/api/projects',asyncRoute(async(req,res)=>{
- const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,created_at,updated_at from projects where owner_id=$1 order by updated_at desc nulls last,created_at desc`,[req.userId]);
+ const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,created_at,updated_at from projects where owner_id=$1 or id in (select project_id from project_members where user_id=$1 and status='active') order by updated_at desc nulls last,created_at desc`,[req.userId]);
  res.json({items:q.rows});
 }));
 app.post('/api/projects',asyncRoute(async(req,res)=>{
@@ -82,20 +90,6 @@ app.delete('/api/projects/:id',asyncRoute(async(req,res)=>{
  if(!q.rowCount)return res.status(404).json({error:'Project not found'});
  res.json({deleted:true});
 }));
-app.get('/api/members',asyncRoute(async(req,res)=>{
- const q=await pool.query(`select m.id,m.project_id,m.display_name,m.email,m.role,m.status,m.created_at,p.name as project_name from project_members m join projects p on p.id=m.project_id where p.owner_id=$1 order by p.name,m.display_name`,[req.userId]);
- res.json({items:q.rows});
-}));
-app.post('/api/projects/:id/members',asyncRoute(async(req,res)=>{
- const b=req.body||{},email=clean(b.email)?.toLowerCase(),name=clean(b.display_name),role=clean(b.role)||'member';
- if(!email||!/^\S+@\S+\.\S+$/.test(email)||!name)return res.status(400).json({error:'Valid member name and email are required'});
- if(!['admin','member','viewer'].includes(role))return res.status(400).json({error:'Invalid member role'});
- const owns=await pool.query('select id from projects where id=$1 and owner_id=$2',[req.params.id,req.userId]);
- if(!owns.rowCount)return res.status(404).json({error:'Project not found'});
- const q=await pool.query(`insert into project_members(project_id,display_name,email,role) values($1,$2,$3,$4) on conflict(project_id,email) do update set display_name=excluded.display_name,role=excluded.role returning *`,[req.params.id,name,email,role]);
- await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[req.params.id,req.userId,'Added project member','member',q.rows[0].id,JSON.stringify({email,role})]);
- res.status(201).json({item:q.rows[0]});
-}));
 app.delete('/api/members/:id',asyncRoute(async(req,res)=>{
  const q=await pool.query(`delete from project_members m using projects p where m.project_id=p.id and m.id=$1 and p.owner_id=$2 returning m.id,m.project_id,m.email`,[req.params.id,req.userId]);
  if(!q.rowCount)return res.status(404).json({error:'Member not found'});
@@ -104,7 +98,7 @@ app.delete('/api/members/:id',asyncRoute(async(req,res)=>{
 }));
 
 app.get('/api/tasks',asyncRoute(async(req,res)=>{
- const q=await pool.query(`select t.* from project_tasks t join projects p on p.id=t.project_id where p.owner_id=$1 order by t.due_date nulls last,t.created_at desc`,[req.userId]);
+ const q=await pool.query(`select t.* from project_tasks t join projects p on p.id=t.project_id where p.owner_id=$1 or p.id in (select project_id from project_members where user_id=$1 and status='active') order by t.due_date nulls last,t.created_at desc`,[req.userId]);
  res.json({items:q.rows});
 }));
 app.post('/api/tasks',asyncRoute(async(req,res)=>{
@@ -142,7 +136,7 @@ app.patch('/api/tasks/:id',asyncRoute(async(req,res)=>{
  res.json({item:q.rows[0]});
 }));
 app.get('/api/milestones',asyncRoute(async(req,res)=>{
- const q=await pool.query(`select m.* from project_milestones m join projects p on p.id=m.project_id where p.owner_id=$1 order by m.due_date nulls last`,[req.userId]);
+ const q=await pool.query(`select m.* from project_milestones m join projects p on p.id=m.project_id where p.owner_id=$1 or p.id in (select project_id from project_members where user_id=$1 and status='active') order by m.due_date nulls last`,[req.userId]);
  res.json({items:q.rows});
 }));
 app.post('/api/milestones',asyncRoute(async(req,res)=>{
@@ -167,7 +161,7 @@ app.delete('/api/milestones/:id',asyncRoute(async(req,res)=>{
  res.json({deleted:true});
 }));
 app.get('/api/activity',asyncRoute(async(req,res)=>{
- const q=await pool.query(`select a.* from project_activity a join projects p on p.id=a.project_id where p.owner_id=$1 order by a.created_at desc limit 30`,[req.userId]);
+ const q=await pool.query(`select a.* from project_activity a join projects p on p.id=a.project_id where p.owner_id=$1 or p.id in (select project_id from project_members where user_id=$1 and status='active') order by a.created_at desc limit 30`,[req.userId]);
  res.json({items:q.rows});
 }));
 
