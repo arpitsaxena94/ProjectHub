@@ -14,7 +14,7 @@ function createMutex() {
  };
 }
 function normalize(result) {
- return { ...result, rows: result.rows || [], rowCount: Number.isInteger(result.affectedRows) ? result.affectedRows : (result.rows || []).length };
+ return { ...result, rows: result.rows || [], rowCount: Number.isInteger(result.rowCount) ? result.rowCount : (Number.isInteger(result.affectedRows) ? result.affectedRows : (result.rows || []).length) };
 }
 export async function createLocalPool() {
  const dataDir = path.resolve(process.env.LOCAL_DATA_DIR || './data/projecthub-db');
