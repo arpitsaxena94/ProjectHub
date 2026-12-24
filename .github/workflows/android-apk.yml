@@ -9,6 +9,7 @@ on:
       - "package.json"
       - "capacitor.config.json"
       - ".github/workflows/android-apk.yml"
+      - "README.md"
 
 permissions:
   contents: read
