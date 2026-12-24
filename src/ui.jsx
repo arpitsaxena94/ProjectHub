@@ -48,7 +48,7 @@ function App(){
  if(succeeded.length)await removePendingMutations(succeeded);
  return payload.results||[];
 }
-async async function api(path,opts={}){
+async function api(path,opts={}){
  const method=String(opts.method||'GET').toUpperCase();
  const coreWrite=method!=='GET'&&(/^\/projects(?:\/[0-9a-f-]{36})?$|^\/tasks(?:\/[0-9a-f-]{36})?$|^\/milestones(?:\/[0-9a-f-]{36})?$/i.test(path));
  if(coreWrite){
