@@ -119,6 +119,20 @@ app.post('/api/milestones',asyncRoute(async(req,res)=>{
  const q=await pool.query(`insert into project_milestones(project_id,title,due_date,status) values($1,$2,$3,'upcoming') returning *`,[b.project_id,clean(b.title),b.due_date||null]);
  res.status(201).json({item:q.rows[0]});
 }));
+app.put('/api/milestones/:id',asyncRoute(async(req,res)=>{
+ const b=req.body||{}; if(!clean(b.title))return res.status(400).json({error:'Milestone title is required'});
+ const status=clean(b.status)||'upcoming'; if(!['upcoming','in_progress','completed','missed'].includes(status))return res.status(400).json({error:'Invalid milestone status'});
+ const q=await pool.query(`update project_milestones m set title=$1,description=$2,due_date=$3,status=$4 from projects p where m.project_id=p.id and m.id=$5 and p.owner_id=$6 returning m.*`,[clean(b.title),clean(b.description)||'',b.due_date||null,status,req.params.id,req.userId]);
+ if(!q.rowCount)return res.status(404).json({error:'Milestone not found'});
+ await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].project_id,req.userId,'Updated milestone','milestone',q.rows[0].id,JSON.stringify({title:q.rows[0].title,status:q.rows[0].status})]);
+ res.json({item:q.rows[0]});
+}));
+app.delete('/api/milestones/:id',asyncRoute(async(req,res)=>{
+ const q=await pool.query(`delete from project_milestones m using projects p where m.project_id=p.id and m.id=$1 and p.owner_id=$2 returning m.id,m.project_id,m.title`,[req.params.id,req.userId]);
+ if(!q.rowCount)return res.status(404).json({error:'Milestone not found'});
+ await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].project_id,req.userId,'Deleted milestone','milestone',q.rows[0].id,JSON.stringify({title:q.rows[0].title})]);
+ res.json({deleted:true});
+}));
 app.get('/api/activity',asyncRoute(async(req,res)=>{
  const q=await pool.query(`select a.* from project_activity a join projects p on p.id=a.project_id where p.owner_id=$1 order by a.created_at desc limit 30`,[req.userId]);
  res.json({items:q.rows});
