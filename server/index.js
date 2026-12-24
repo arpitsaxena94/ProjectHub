@@ -78,7 +78,9 @@ app.post('/api/tasks',asyncRoute(async(req,res)=>{
  const b=req.body||{}; if(!b.project_id||!clean(b.title))return res.status(400).json({error:'Project and task title are required'});
  const owns=await pool.query('select id from projects where id=$1 and owner_id=$2',[b.project_id,req.userId]);
  if(!owns.rowCount)return res.status(404).json({error:'Project not found'});
- const q=await pool.query(`insert into project_tasks(project_id,title,priority,status,due_date) values($1,$2,$3,$4,$5) returning *`,[b.project_id,clean(b.title),clean(b.priority)||'medium','todo',b.due_date||null]);
+ const priority=clean(b.priority)||'medium';
+ if(!['low','medium','high','critical'].includes(priority))return res.status(400).json({error:'Invalid task priority'});
+ const q=await pool.query(`insert into project_tasks(project_id,title,description,priority,status,due_date) values($1,$2,$3,$4,'todo',$5) returning *`,[b.project_id,clean(b.title),clean(b.description)||'',priority,b.due_date||null]);
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[b.project_id,req.userId,'Added task','task',q.rows[0].id,JSON.stringify({title:q.rows[0].title})]);
  res.status(201).json({item:q.rows[0]});
 }));
