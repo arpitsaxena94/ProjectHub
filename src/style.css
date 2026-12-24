@@ -9,3 +9,5 @@
 .kanban-card-top,.kanban-card-foot{display:flex;justify-content:space-between;align-items:center}.kanban-card>b{display:block;font-size:11px;line-height:1.45;margin:7px 0}.kanban-card>b.completed{text-decoration:line-through;color:#9da6b4}.kanban-card>p{font-size:10px;color:#8993a5;line-height:1.45;margin:0 0 8px;overflow-wrap:anywhere}.kanban-project{font-size:9px;color:#78849a}
 .kanban-card-foot{margin-top:8px;font-size:9px;color:#9aa4b3}.kanban-card-foot .overdue{color:#d45f55;font-weight:750}.kanban-card select{width:100%;margin-top:8px;padding:6px;font-size:9px;background:#fafbfe}.kanban-empty{border:1px dashed #d9dfe9;border-radius:8px;padding:18px 6px;text-align:center;color:#a0a9b8;font-size:10px}
 @media(max-width:720px){.kanban-board{grid-template-columns:repeat(5,minmax(220px,1fr));margin-right:-15px;padding-right:15px}}
+
+.milestone-item{display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid #f0f2f6}.milestone-info{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}.milestone-info b{font-size:11px;color:#4c5870}.milestone-info small{font-size:9px;color:#9aa4b3}.milestone-item .icon-btn{flex:none}
