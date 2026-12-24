@@ -17,7 +17,7 @@ function createLocalAuthClient() {
     if (!token) return { data: { session: null } };
     try {
       const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
-      const payload = JSON.parse(atob(part));
+      const payload = JSON.parse(atob(part.padEnd(Math.ceil(part.length / 4) * 4, '=')));
       if (!payload.sub || payload.exp * 1000 <= Date.now()) {
         localStorage.removeItem(TOKEN_KEY);
         return { data: { session: null } };
