@@ -61,6 +61,11 @@ await pool.query('alter table project_members add column if not exists user_id t
 await pool.query('alter table project_members add column if not exists invite_token_hash text');
 await pool.query('alter table project_members add column if not exists invite_expires_at timestamptz');
 
+async function projectRole(projectId,userId) {
+ const q=await pool.query(`select case when p.owner_id=$2 then 'owner' else m.role end as role from projects p left join project_members m on m.project_id=p.id and m.user_id=$2 and m.status='active' where p.id=$1 and (p.owner_id=$2 or m.user_id=$2) limit 1`,[projectId,userId]);
+ return q.rows[0]?.role||null;
+}
+
 app.get('/api/projects',asyncRoute(async(req,res)=>{
  const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,created_at,updated_at from projects where owner_id=$1 or id in (select project_id from project_members where user_id=$1 and status='active') order by updated_at desc nulls last,created_at desc`,[req.userId]);
  res.json({items:q.rows});
@@ -94,8 +99,9 @@ app.post('/api/projects/:id/members',asyncRoute(async(req,res)=>{
  const b=req.body||{},email=clean(b.email)?.toLowerCase(),name=clean(b.display_name),role=clean(b.role)||'member';
  if(!email||!/^\S+@\S+\.\S+$/.test(email)||!name)return res.status(400).json({error:'Valid member name and email are required'});
  if(!['admin','member','viewer'].includes(role))return res.status(400).json({error:'Invalid member role'});
- const owns=await pool.query('select id from projects where id=$1 and owner_id=$2',[req.params.id,req.userId]);
- if(!owns.rowCount)return res.status(404).json({error:'Project not found'});
+ const actorRole=await projectRole(req.params.id,req.userId);
+ if(!actorRole)return res.status(404).json({error:'Project not found'});
+ if(!['owner','admin'].includes(actorRole))return res.status(403).json({error:'Only project owners and admins can invite members'});
  const token=randomBytes(32).toString('hex'),hash=createHash('sha256').update(token).digest('hex');
  const q=await pool.query(`insert into project_members(project_id,display_name,email,role,status,user_id,invite_token_hash,invite_expires_at) values($1,$2,$3,$4,'invited',null,$5,now()+interval '7 days') on conflict(project_id,email) do update set display_name=excluded.display_name,role=excluded.role,status='invited',user_id=null,invite_token_hash=excluded.invite_token_hash,invite_expires_at=excluded.invite_expires_at returning id,project_id,display_name,email,role,status,created_at`,[req.params.id,name,email,role,hash]);
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[req.params.id,req.userId,'Invited project member','member',q.rows[0].id,JSON.stringify({email,role})]);
@@ -116,7 +122,7 @@ app.get('/api/members',asyncRoute(async(req,res)=>{
  res.json({items:q.rows});
 }));
 app.delete('/api/members/:id',asyncRoute(async(req,res)=>{
- const q=await pool.query(`delete from project_members m using projects p where m.project_id=p.id and m.id=$1 and p.owner_id=$2 returning m.id,m.project_id,m.email`,[req.params.id,req.userId]);
+ const q=await pool.query(`delete from project_members m using projects p where m.project_id=p.id and m.id=$1 and (p.owner_id=$2 or exists(select 1 from project_members actor where actor.project_id=p.id and actor.user_id=$2 and actor.status='active' and actor.role='admin')) returning m.id,m.project_id,m.email`,[req.params.id,req.userId]);
  if(!q.rowCount)return res.status(404).json({error:'Member not found'});
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].project_id,req.userId,'Removed project member','member',q.rows[0].id,JSON.stringify({email:q.rows[0].email})]);
  res.json({deleted:true});
@@ -128,8 +134,9 @@ app.get('/api/tasks',asyncRoute(async(req,res)=>{
 }));
 app.post('/api/tasks',asyncRoute(async(req,res)=>{
  const b=req.body||{}; if(!b.project_id||!clean(b.title))return res.status(400).json({error:'Project and task title are required'});
- const owns=await pool.query('select id from projects where id=$1 and owner_id=$2',[b.project_id,req.userId]);
- if(!owns.rowCount)return res.status(404).json({error:'Project not found'});
+ const role=await projectRole(b.project_id,req.userId);
+ if(!role)return res.status(404).json({error:'Project not found'});
+ if(!['owner','admin','member'].includes(role))return res.status(403).json({error:'Viewer role cannot create tasks'});
  const priority=clean(b.priority)||'medium';
  if(!['low','medium','high','critical'].includes(priority))return res.status(400).json({error:'Invalid task priority'});
  const q=await pool.query(`insert into project_tasks(project_id,title,description,priority,status,due_date) values($1,$2,$3,$4,'todo',$5) returning *`,[b.project_id,clean(b.title),clean(b.description)||'',priority,b.due_date||null]);
@@ -142,21 +149,21 @@ app.put('/api/tasks/:id',asyncRoute(async(req,res)=>{
  const priority=clean(b.priority)||'medium', status=clean(b.status)||'todo';
  if(!['low','medium','high','critical'].includes(priority))return res.status(400).json({error:'Invalid task priority'});
  if(!['todo','in_progress','review','done','cancelled'].includes(status))return res.status(400).json({error:'Invalid task status'});
- const q=await pool.query(`update project_tasks t set title=$1,description=$2,priority=$3,status=$4,due_date=$5,updated_at=now() from projects p where t.project_id=p.id and t.id=$6 and p.owner_id=$7 returning t.*`,
+ const q=await pool.query(`update project_tasks t set title=$1,description=$2,priority=$3,status=$4,due_date=$5,updated_at=now() from projects p where t.project_id=p.id and t.id=$6 and (p.owner_id=$7 or exists(select 1 from project_members pm where pm.project_id=p.id and pm.user_id=$7 and pm.status='active' and pm.role in ('admin','member'))) returning t.*`,
  [clean(b.title),clean(b.description)||'',priority,status,b.due_date||null,req.params.id,req.userId]);
  if(!q.rowCount)return res.status(404).json({error:'Task not found'});
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].project_id,req.userId,'Updated task','task',q.rows[0].id,JSON.stringify({title:q.rows[0].title,status:q.rows[0].status})]);
  res.json({item:q.rows[0]});
 }));
 app.delete('/api/tasks/:id',asyncRoute(async(req,res)=>{
- const q=await pool.query(`delete from project_tasks t using projects p where t.project_id=p.id and t.id=$1 and p.owner_id=$2 returning t.id,t.project_id,t.title`,[req.params.id,req.userId]);
+ const q=await pool.query(`delete from project_tasks t using projects p where t.project_id=p.id and t.id=$1 and (p.owner_id=$2 or exists(select 1 from project_members pm where pm.project_id=p.id and pm.user_id=$2 and pm.status='active' and pm.role='admin')) returning t.id,t.project_id,t.title`,[req.params.id,req.userId]);
  if(!q.rowCount)return res.status(404).json({error:'Task not found'});
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].project_id,req.userId,'Deleted task','task',q.rows[0].id,JSON.stringify({title:q.rows[0].title})]);
  res.json({deleted:true});
 }));
 app.patch('/api/tasks/:id',asyncRoute(async(req,res)=>{
  const status=clean(req.body?.status); if(!['todo','in_progress','review','done','cancelled'].includes(status))return res.status(400).json({error:'Invalid task status'});
- const q=await pool.query(`update project_tasks t set status=$1,updated_at=now() from projects p where t.project_id=p.id and t.id=$2 and p.owner_id=$3 returning t.*`,[status,req.params.id,req.userId]);
+ const q=await pool.query(`update project_tasks t set status=$1,updated_at=now() from projects p where t.project_id=p.id and t.id=$2 and (p.owner_id=$3 or exists(select 1 from project_members pm where pm.project_id=p.id and pm.user_id=$3 and pm.status='active' and pm.role in ('admin','member'))) returning t.*`,[status,req.params.id,req.userId]);
  if(!q.rowCount)return res.status(404).json({error:'Task not found'});
  res.json({item:q.rows[0]});
 }));
@@ -166,21 +173,22 @@ app.get('/api/milestones',asyncRoute(async(req,res)=>{
 }));
 app.post('/api/milestones',asyncRoute(async(req,res)=>{
  const b=req.body||{}; if(!b.project_id||!clean(b.title))return res.status(400).json({error:'Project and milestone title are required'});
- const owns=await pool.query('select id from projects where id=$1 and owner_id=$2',[b.project_id,req.userId]);
- if(!owns.rowCount)return res.status(404).json({error:'Project not found'});
+ const role=await projectRole(b.project_id,req.userId);
+ if(!role)return res.status(404).json({error:'Project not found'});
+ if(!['owner','admin','member'].includes(role))return res.status(403).json({error:'Viewer role cannot create milestones'});
  const q=await pool.query(`insert into project_milestones(project_id,title,due_date,status) values($1,$2,$3,'upcoming') returning *`,[b.project_id,clean(b.title),b.due_date||null]);
  res.status(201).json({item:q.rows[0]});
 }));
 app.put('/api/milestones/:id',asyncRoute(async(req,res)=>{
  const b=req.body||{}; if(!clean(b.title))return res.status(400).json({error:'Milestone title is required'});
  const status=clean(b.status)||'upcoming'; if(!['upcoming','in_progress','completed','missed'].includes(status))return res.status(400).json({error:'Invalid milestone status'});
- const q=await pool.query(`update project_milestones m set title=$1,description=$2,due_date=$3,status=$4 from projects p where m.project_id=p.id and m.id=$5 and p.owner_id=$6 returning m.*`,[clean(b.title),clean(b.description)||'',b.due_date||null,status,req.params.id,req.userId]);
+ const q=await pool.query(`update project_milestones m set title=$1,description=$2,due_date=$3,status=$4 from projects p where m.project_id=p.id and m.id=$5 and (p.owner_id=$6 or exists(select 1 from project_members pm where pm.project_id=p.id and pm.user_id=$6 and pm.status='active' and pm.role in ('admin','member'))) returning m.*`,[clean(b.title),clean(b.description)||'',b.due_date||null,status,req.params.id,req.userId]);
  if(!q.rowCount)return res.status(404).json({error:'Milestone not found'});
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].project_id,req.userId,'Updated milestone','milestone',q.rows[0].id,JSON.stringify({title:q.rows[0].title,status:q.rows[0].status})]);
  res.json({item:q.rows[0]});
 }));
 app.delete('/api/milestones/:id',asyncRoute(async(req,res)=>{
- const q=await pool.query(`delete from project_milestones m using projects p where m.project_id=p.id and m.id=$1 and p.owner_id=$2 returning m.id,m.project_id,m.title`,[req.params.id,req.userId]);
+ const q=await pool.query(`delete from project_milestones m using projects p where m.project_id=p.id and m.id=$1 and (p.owner_id=$2 or exists(select 1 from project_members pm where pm.project_id=p.id and pm.user_id=$2 and pm.status='active' and pm.role='admin')) returning m.id,m.project_id,m.title`,[req.params.id,req.userId]);
  if(!q.rowCount)return res.status(404).json({error:'Milestone not found'});
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].project_id,req.userId,'Deleted milestone','milestone',q.rows[0].id,JSON.stringify({title:q.rows[0].title})]);
  res.json({deleted:true});
