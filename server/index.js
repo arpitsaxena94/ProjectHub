@@ -24,6 +24,7 @@ const jwksUrl = process.env.NEON_AUTH_JWKS_URL;
 const JWKS = jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : null;
 async function auth(req,res,next) {
   try {
+    if (req.path === '/internal/monitoring/run' && process.env.MONITORING_WORKER_SECRET && req.headers.authorization === 'Bearer ' + process.env.MONITORING_WORKER_SECRET) return next();
     if (!JWKS) return res.status(503).json({error:'NEON_AUTH_JWKS_URL is not configured'});
     const header=req.headers.authorization||'';
     if (!header.startsWith('Bearer ')) return res.status(401).json({error:'Sign in required'});
@@ -97,8 +98,7 @@ await pool.query(`create table if not exists monitoring_alerts (
  message text not null,
  status varchar(20) not null default 'active' check (status in ('active','acknowledged','resolved')),
  occurrence_count integer not null default 1,
- first_seen_at timestamptz not null default now(),
- last_seen_at timestamptz not null default now(),
+ first_seen_at timestamptz not null default now(), last_seen_at timestamptz not null default now(),
  acknowledged_at timestamptz,
  resolved_at timestamptz,
  unique(user_id,fingerprint)
@@ -197,8 +197,7 @@ app.delete('/api/projects/:id',asyncRoute(async(req,res)=>{
 app.post('/api/projects/:id/members',asyncRoute(async(req,res)=>{
  const b=req.body||{},email=clean(b.email)?.toLowerCase(),name=clean(b.display_name),role=clean(b.role)||'member';
  if(!email||!/^\S+@\S+\.\S+$/.test(email)||!name)return res.status(400).json({error:'Valid member name and email are required'});
- if(!['admin','member','viewer'].includes(role))return res.status(400).json({error:'Invalid member role'});
- const actorRole=await projectRole(req.params.id,req.userId);
+ if(!['admin','member','viewer'].includes(role))return res.status(400).json({error:'Invalid member role'}); const actorRole=await projectRole(req.params.id,req.userId);
  if(!actorRole)return res.status(404).json({error:'Project not found'});
  if(!['owner','admin'].includes(actorRole))return res.status(403).json({error:'Only project owners and admins can invite members'});
  const token=randomBytes(32).toString('hex'),hash=createHash('sha256').update(token).digest('hex');
@@ -297,7 +296,6 @@ app.get('/api/activity',asyncRoute(async(req,res)=>{
  res.json({items:q.rows});
 }));
 
-
 // Recurring task automations. Due rules are advanced atomically before tasks are created.
 app.get('/api/automations',asyncRoute(async(req,res)=>{
  const due=await pool.query(`with picked as (
@@ -384,6 +382,56 @@ app.post('/api/notifications/read-all',asyncRoute(async(req,res)=>{
  const q=await pool.query("insert into project_notification_reads(user_id,activity_id) select $1,a.id from project_activity a join projects p on p.id=a.project_id where (p.owner_id=$1 or p.id in (select project_id from project_members where user_id=$1 and status='active')) and a.actor_id<>$1 on conflict(user_id,activity_id) do nothing returning activity_id",[req.userId]);
  res.json({read:q.rowCount});
 }));
+
+app.post('/api/internal/monitoring/run',asyncRoute(async(req,res)=>{
+ const integrations=await pool.query("select user_id,token_encrypted from external_integrations where provider='render'");
+ const results=[];
+ for(const integration of integrations.rows){
+  const userId=integration.user_id;
+  try{
+   const token=decryptGithubToken(integration.token_encrypted);
+   const raw=await externalApi('render','https://api.render.com/v1/services?limit=100',token);
+   if(!Array.isArray(raw))throw new Error('Unexpected Render services response');
+   const services=raw.map(x=>x.service||x);
+   const alerts=[];
+   for(const service of services){
+    const id=String(service.id||''),name=String(service.name||id);
+    const suspended=service.suspended;
+    if(suspended && suspended!=='not_suspended' && suspended!==false){
+     alerts.push({provider:'render',fingerprint:'render:suspended:'+id,severity:'critical',title:'Render service suspended',message:name+' is suspended.'});
+    }
+    if(/^srv-[A-Za-z0-9]+$/.test(id)){
+     const deployRaw=await externalApi('render','https://api.render.com/v1/services/'+id+'/deploys?limit=1',token);
+     if(!Array.isArray(deployRaw))throw new Error('Unexpected deployments response for '+name);
+     const latest=deployRaw[0]?.deploy||deployRaw[0];
+     if(latest && /failed|failure/i.test(String(latest.status||''))){
+      alerts.push({provider:'render',fingerprint:'render:deploy_failed:'+id,severity:'critical',title:'Render deployment failed',message:name+' latest deployment status: '+String(latest.status)+'.'});
+     }
+    }
+   }
+   const client=await pool.connect();
+   try{
+    await client.query('begin');
+    for(const a of alerts){
+     await client.query(`insert into monitoring_alerts(user_id,provider,fingerprint,severity,title,message,status,first_seen_at,last_seen_at,occurrence_count)
+      values($1,$2,$3,$4,$5,$6,'active',now(),now(),1)
+      on conflict(user_id,fingerprint) do update set severity=excluded.severity,title=excluded.title,message=excluded.message,status=case when monitoring_alerts.status='acknowledged' then 'acknowledged' else 'active' end,last_seen_at=now(),occurrence_count=case when monitoring_alerts.status='resolved' then 1 else monitoring_alerts.occurrence_count+1 end,resolved_at=null,acknowledged_at=null`,
+      [userId,a.provider,a.fingerprint,a.severity,a.title,a.message]);
+    }
+    const active=alerts.map(a=>a.fingerprint);
+    await client.query("update monitoring_alerts set status='resolved',resolved_at=now() where user_id=$1 and provider='render' and status in ('active','acknowledged') and not (fingerprint=any($2::varchar[]))",[userId,active]);
+    await client.query('commit');
+   }catch(e){await client.query('rollback');throw e;}finally{client.release();}
+   await pool.query("update external_integrations set last_checked_at=now() where user_id=$1 and provider='render'",[userId]);
+   results.push({userId,ok:true,services:services.length,alerts:alerts.length});
+  }catch(e){
+   console.error('Background monitoring failed for a connected Render account:',e.message);
+   results.push({userId,ok:false,error:e.message});
+  }
+ }
+ res.json({ok:results.every(x=>x.ok),accounts:results.length,results,checkedAt:new Date().toISOString()});
+}));
+
 app.use('/api', (err,req,res,next)=>{console.error(err);res.status(500).json({error:process.env.NODE_ENV==='production'?'Server error. Check database schema and Render logs.':err.message});});
 const dist=path.resolve(__dirname,'../dist');
 app.use(express.static(dist));
