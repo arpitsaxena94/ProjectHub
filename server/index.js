@@ -25,7 +25,7 @@ const jwksUrl = process.env.NEON_AUTH_JWKS_URL;
 const JWKS = jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : null;
 async function auth(req,res,next) {
   try {
-    if (req.path === '/internal/monitoring/run' && process.env.MONITORING_WORKER_SECRET && req.headers.authorization === 'Bearer ' + process.env.MONITORING_WORKER_SECRET) return next();
+    if (req.originalUrl.split('?')[0] === '/api/internal/monitoring/run' && process.env.MONITORING_WORKER_SECRET && req.headers.authorization === 'Bearer ' + process.env.MONITORING_WORKER_SECRET) return next();
     if (!JWKS) return res.status(503).json({error:'NEON_AUTH_JWKS_URL is not configured'});
     const header=req.headers.authorization||'';
     if (!header.startsWith('Bearer ')) return res.status(401).json({error:'Sign in required'});
