@@ -9,12 +9,15 @@ if not exist .env (
   copy .env.local.example .env >nul
   echo Created local configuration file: .env
 )
+set RESET_ENV=0
 findstr /B /C:"LOCAL_MODE=true" .env >nul
-if errorlevel 1 (
-  echo Local mode is not enabled in .env.
-  echo Set LOCAL_MODE=true and VITE_LOCAL_MODE=true.
-  pause
-  exit /b 1
+if errorlevel 1 set RESET_ENV=1
+findstr /B /C:"VITE_LOCAL_MODE=true" .env >nul
+if errorlevel 1 set RESET_ENV=1
+if "%RESET_ENV%"=="1" (
+  echo Updating old local configuration. A backup will be saved as .env.backup.
+  if exist .env copy /Y .env .env.backup >nul
+  copy /Y .env.local.example .env >nul
 )
 where node >nul 2>nul
 if errorlevel 1 (
@@ -32,6 +35,7 @@ echo.
 echo Local database: ./data/projecthub-db
 echo Local API:      http://localhost:8080
 echo Local UI:       http://localhost:5173
+echo LAN access:     http://YOUR-PC-IP:5173
 echo Internet is not needed for local Projects, Tasks and Milestones.
 echo Keep this window open while using ProjectHub.
 echo.
