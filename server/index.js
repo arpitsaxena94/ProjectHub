@@ -1,0 +1,98 @@
+import 'dotenv/config';
+import express from 'express';
+import cors from 'cors';
+import pg from 'pg';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const { Pool } = pg;
+const app = express();
+const port = Number(process.env.PORT || 8080);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_URL?.includes('localhost') ? false : { rejectUnauthorized: false },
+  max: 5,
+  idleTimeoutMillis: 30000,
+});
+app.use(cors());
+app.use(express.json({ limit: '1mb' }));
+
+const jwksUrl = process.env.NEON_AUTH_JWKS_URL;
+const JWKS = jwksUrl ? createRemoteJWKSet(new URL(jwksUrl)) : null;
+async function auth(req,res,next) {
+  try {
+    if (!JWKS) return res.status(503).json({error:'NEON_AUTH_JWKS_URL is not configured'});
+    const header=req.headers.authorization||'';
+    if (!header.startsWith('Bearer ')) return res.status(401).json({error:'Sign in required'});
+    const {payload}=await jwtVerify(header.slice(7),JWKS);
+    if (!payload.sub) return res.status(401).json({error:'Invalid user token'});
+    req.userId=String(payload.sub);
+    next();
+  } catch(e) { return res.status(401).json({error:'Session expired or invalid. Please sign in again.'}); }
+}
+const asyncRoute=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
+const clean=(v)=>typeof v==='string'&&v.trim()?v.trim():null;
+
+app.get('/api/health',asyncRoute(async(req,res)=>{
+  await pool.query('select 1');
+  res.json({ok:true,service:'ProjectHub API',database:'connected'});
+}));
+app.use('/api',auth);
+
+app.get('/api/projects',asyncRoute(async(req,res)=>{
+ const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,created_at,updated_at from projects where owner_id=$1 order by updated_at desc nulls last,created_at desc`,[req.userId]);
+ res.json({items:q.rows});
+}));
+app.post('/api/projects',asyncRoute(async(req,res)=>{
+ const b=req.body||{}; if(!clean(b.name))return res.status(400).json({error:'Project name is required'});
+ const q=await pool.query(`insert into projects(owner_id,name,description,category,status,health,priority,progress,start_date,due_date) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *`,
+ [req.userId,clean(b.name),clean(b.description),clean(b.category)||'General',clean(b.status)||'active','on_track',clean(b.priority)||'medium',Number(b.progress)||0,b.start_date||null,b.due_date||null]);
+ await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].id,req.userId,'Created project','project',q.rows[0].id,JSON.stringify({name:q.rows[0].name})]);
+ res.status(201).json({item:q.rows[0]});
+}));
+app.delete('/api/projects/:id',asyncRoute(async(req,res)=>{
+ const q=await pool.query('delete from projects where id=$1 and owner_id=$2 returning id',[req.params.id,req.userId]);
+ if(!q.rowCount)return res.status(404).json({error:'Project not found'});
+ res.json({deleted:true});
+}));
+app.get('/api/tasks',asyncRoute(async(req,res)=>{
+ const q=await pool.query(`select t.* from project_tasks t join projects p on p.id=t.project_id where p.owner_id=$1 order by t.due_date nulls last,t.created_at desc`,[req.userId]);
+ res.json({items:q.rows});
+}));
+app.post('/api/tasks',asyncRoute(async(req,res)=>{
+ const b=req.body||{}; if(!b.project_id||!clean(b.title))return res.status(400).json({error:'Project and task title are required'});
+ const owns=await pool.query('select id from projects where id=$1 and owner_id=$2',[b.project_id,req.userId]);
+ if(!owns.rowCount)return res.status(404).json({error:'Project not found'});
+ const q=await pool.query(`insert into project_tasks(project_id,title,priority,status,due_date) values($1,$2,$3,$4,$5) returning *`,[b.project_id,clean(b.title),clean(b.priority)||'medium','todo',b.due_date||null]);
+ await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[b.project_id,req.userId,'Added task','task',q.rows[0].id,JSON.stringify({title:q.rows[0].title})]);
+ res.status(201).json({item:q.rows[0]});
+}));
+app.patch('/api/tasks/:id',asyncRoute(async(req,res)=>{
+ const status=clean(req.body?.status); if(!['todo','in_progress','review','done','cancelled'].includes(status))return res.status(400).json({error:'Invalid task status'});
+ const q=await pool.query(`update project_tasks t set status=$1,updated_at=now() from projects p where t.project_id=p.id and t.id=$2 and p.owner_id=$3 returning t.*`,[status,req.params.id,req.userId]);
+ if(!q.rowCount)return res.status(404).json({error:'Task not found'});
+ res.json({item:q.rows[0]});
+}));
+app.get('/api/milestones',asyncRoute(async(req,res)=>{
+ const q=await pool.query(`select m.* from project_milestones m join projects p on p.id=m.project_id where p.owner_id=$1 order by m.due_date nulls last`,[req.userId]);
+ res.json({items:q.rows});
+}));
+app.post('/api/milestones',asyncRoute(async(req,res)=>{
+ const b=req.body||{}; if(!b.project_id||!clean(b.title))return res.status(400).json({error:'Project and milestone title are required'});
+ const owns=await pool.query('select id from projects where id=$1 and owner_id=$2',[b.project_id,req.userId]);
+ if(!owns.rowCount)return res.status(404).json({error:'Project not found'});
+ const q=await pool.query(`insert into project_milestones(project_id,title,due_date,status) values($1,$2,$3,'upcoming') returning *`,[b.project_id,clean(b.title),b.due_date||null]);
+ res.status(201).json({item:q.rows[0]});
+}));
+app.get('/api/activity',asyncRoute(async(req,res)=>{
+ const q=await pool.query(`select a.* from project_activity a join projects p on p.id=a.project_id where p.owner_id=$1 order by a.created_at desc limit 30`,[req.userId]);
+ res.json({items:q.rows});
+}));
+
+app.use('/api', (err,req,res,next)=>{console.error(err);res.status(500).json({error:process.env.NODE_ENV==='production'?'Server error. Check database schema and Render logs.':err.message});});
+const dist=path.resolve(__dirname,'../dist');
+app.use(express.static(dist));
+app.get('*',(req,res)=>res.sendFile(path.join(dist,'index.html')));
+app.listen(port,()=>console.log(`ProjectHub listening on ${port}`));
