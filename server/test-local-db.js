@@ -53,7 +53,7 @@ try {
   const projectId = randomUUID(), taskId = randomUUID(), milestoneId = randomUUID();
   const mutations = [
     { mutationId: randomUUID(), method: 'POST', path: '/projects', body: { id: projectId, name: 'Local integration project', category: 'Test', status: 'active', priority: 'high', progress: 0 } },
-    { mutationId: randomUUID(), method: 'POST', path: '/tasks', body: { id: taskId, project_id: projectId, title: 'Local integration task', priority: 'medium' } },
+    { mutationId: randomUUID(), method: 'POST', path: '/tasks', body: { id: taskId, project_id: projectId, title: 'Local integration task', priority: 'medium', start_date: '2026-01-05', due_date: '2026-01-07' } },
     { mutationId: randomUUID(), method: 'POST', path: '/milestones', body: { id: milestoneId, project_id: projectId, title: 'Local integration milestone' } }
   ];
   const sync = await request('/api/offline/sync', {
@@ -70,7 +70,24 @@ try {
   if (!projects.items?.some(x => x.id === projectId) || !tasks.items?.some(x => x.id === taskId) || !milestones.items?.some(x => x.id === milestoneId)) {
     throw new Error('Local CRUD verification did not find all saved records.');
   }
-  console.log('ProjectHub local integration test passed: server boot, local signup/signin, persistent database, Projects, Tasks and Milestones.');
+  const savedTask = tasks.items.find(x => x.id === taskId);
+  if (String(savedTask.start_date).slice(0,10) !== '2026-01-05') throw new Error('Task start date was not preserved by offline sync.');
+  const nextTask = await request('/api/tasks', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ project_id: projectId, title: 'Dependent integration task', start_date: '2026-01-08', due_date: '2026-01-10' })
+  });
+  const dependency = await request('/api/task-dependencies', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ predecessor_task_id: taskId, successor_task_id: nextTask.item.id })
+  });
+  const dependencies = await request('/api/task-dependencies', { headers });
+  if (!dependencies.items?.some(x => x.id === dependency.item.id)) throw new Error('Task dependency was not saved.');
+  const circular = await fetch(`http://127.0.0.1:${port}/api/task-dependencies`, {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ predecessor_task_id: nextTask.item.id, successor_task_id: taskId })
+  });
+  if (circular.status !== 409) throw new Error('Circular dependency was not rejected (HTTP ' + circular.status + ').');
+  console.log('ProjectHub local integration test passed: server boot, local auth, Projects, Tasks, Milestones, task dates, dependency CRUD and circular dependency protection.');
 } finally {
   child.kill('SIGTERM');
   await new Promise(resolve => {
