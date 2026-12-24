@@ -67,7 +67,7 @@ export function offlineSync(pool, clean) {
           const role=await db.query(`select case when p.owner_id=$2 then 'owner' else pm.role end role from projects p left join project_members pm on pm.project_id=p.id and pm.user_id=$2 and pm.status='active' where p.id=$1 and (p.owner_id=$2 or pm.user_id=$2) limit 1`,[b.project_id,req.userId]);
           if (!role.rowCount || !['owner','admin','member'].includes(role.rows[0].role)) throw new Error('Project not found or task creation is not permitted');
           const priority=clean(b.priority)||'medium'; if(!['low','medium','high','critical'].includes(priority)) throw new Error('Invalid task priority');
-          const q=await db.query(`insert into project_tasks(id,project_id,title,description,priority,status,due_date) values($1,$2,$3,$4,$5,'todo',$6) returning *`,[b.id,b.project_id,clean(b.title),clean(b.description)||'',priority,b.due_date||null]);
+          const q=await db.query(`insert into project_tasks(id,project_id,title,description,priority,status,start_date,due_date) values($1,$2,$3,$4,$5,'todo',$6,$7) returning *`,[b.id,b.project_id,clean(b.title),clean(b.description)||'',priority,b.start_date||null,b.due_date||null]);
           await db.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,'Added task','task',$3,$4::jsonb)`,[b.project_id,req.userId,q.rows[0].id,JSON.stringify({title:q.rows[0].title})]);
           result={item:q.rows[0]};
         } else if (taskId) {
@@ -84,7 +84,7 @@ export function offlineSync(pool, clean) {
           } else {
             const priority=clean(b.priority)||'medium',status=clean(b.status)||'todo';
             if(!clean(b.title)||!['low','medium','high','critical'].includes(priority)||!['todo','in_progress','review','done','cancelled'].includes(status)) throw new Error('Invalid task fields');
-            const q=await db.query(`update project_tasks t set title=$1,description=$2,priority=$3,status=$4,due_date=$5,updated_at=now() from projects p where t.project_id=p.id and t.id=$6 and (p.owner_id=$7 or exists(select 1 from project_members pm where pm.project_id=p.id and pm.user_id=$7 and pm.status='active' and pm.role in ('admin','member'))) returning t.*`,[clean(b.title),clean(b.description)||'',priority,status,b.due_date||null,taskId,req.userId]);
+            const q=await db.query(`update project_tasks t set title=$1,description=$2,priority=$3,status=$4,start_date=$5,due_date=$6,updated_at=now() from projects p where t.project_id=p.id and t.id=$7 and (p.owner_id=$8 or exists(select 1 from project_members pm where pm.project_id=p.id and pm.user_id=$8 and pm.status='active' and pm.role in ('admin','member'))) returning t.*`,[clean(b.title),clean(b.description)||'',priority,status,b.start_date||null,b.due_date||null,taskId,req.userId]);
             if(!q.rowCount) throw new Error('Task not found or update is not permitted');
             await db.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,'Updated task','task',$3,$4::jsonb)`,[q.rows[0].project_id,req.userId,q.rows[0].id,JSON.stringify({title:q.rows[0].title,status:q.rows[0].status})]);
             result={item:q.rows[0]};
