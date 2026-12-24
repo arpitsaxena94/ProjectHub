@@ -209,6 +209,7 @@ await pool.query('alter table projects add column if not exists github_default_b
 await pool.query('alter table projects add column if not exists github_visibility text');
 await pool.query('alter table projects add column if not exists github_archived boolean not null default false');
 await pool.query('alter table projects add column if not exists live_url text');
+await pool.query('alter table projects add column if not exists apk_url text');
 await pool.query('create unique index if not exists projects_owner_github_repo_unique on projects(owner_id,github_repo_full_name) where github_repo_full_name is not null');
 function githubEncryptionKey(){const v=process.env.GITHUB_TOKEN_ENCRYPTION_KEY||'';if(!/^[a-f0-9]{64}$/i.test(v))throw new Error('GITHUB_TOKEN_ENCRYPTION_KEY must be a 64-character hex key.');return Buffer.from(v,'hex');}
 function encryptGithubToken(token){const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',githubEncryptionKey(),iv),data=Buffer.concat([c.update(token,'utf8'),c.final()]);return [iv.toString('hex'),c.getAuthTag().toString('hex'),data.toString('hex')].join('.');}
@@ -265,14 +266,15 @@ app.get('/api/github/activity',asyncRoute(async(req,res)=>{const repo=clean(req.
 app.get('/api/github/branches',asyncRoute(async(req,res)=>{const repo=clean(req.query.repo);if(!repo||! /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo))return res.status(400).json({error:'Choose a valid repository.'});const owned=await pool.query('select github_default_branch from projects where owner_id=$1 and github_repo_full_name=$2 limit 1',[req.userId,repo]);if(!owned.rowCount)return res.status(404).json({error:'Repository not found in your ProjectHub workspace.'});const connection=await pool.query('select token_encrypted from github_connections where user_id=$1',[req.userId]);if(!connection.rowCount)return res.status(400).json({error:'Connect your GitHub account first.'});const branches=await githubRequest('https://api.github.com/repos/'+repo+'/branches?per_page=100',decryptGithubToken(connection.rows[0].token_encrypted));if(!Array.isArray(branches))return res.status(502).json({error:'Unexpected GitHub branches response.'});res.json({repository:repo,items:branches.map(b=>({name:b.name,protected:Boolean(b.protected),is_default:b.name===(owned.rows[0].github_default_branch||'main'),sha:b.commit?.sha||null,url:b.commit?.url||null}))});}));
 app.delete('/api/github/disconnect',asyncRoute(async(req,res)=>{await pool.query('delete from github_connections where user_id=$1',[req.userId]);res.json({disconnected:true,projectsKept:true});}));
 app.get('/api/projects',asyncRoute(async(req,res)=>{
- const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,github_repo_full_name,github_url,github_default_branch,github_visibility,github_archived,live_url,created_at,updated_at from projects where owner_id=$1 or id in (select project_id from project_members where user_id=$1 and status='active') order by updated_at desc nulls last,created_at desc`,[req.userId]);
+ const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,github_repo_full_name,github_url,github_default_branch,github_visibility,github_archived,live_url,apk_url,created_at,updated_at from projects where owner_id=$1 or id in (select project_id from project_members where user_id=$1 and status='active') order by updated_at desc nulls last,created_at desc`,[req.userId]);
  res.json({items:q.rows});
 }));
 app.post('/api/projects',asyncRoute(async(req,res)=>{
  const b=req.body||{}; if(!clean(b.name))return res.status(400).json({error:'Project name is required'});
  const liveUrl=clean(b.live_url); if(liveUrl&&!/^https:\/\/[^\s]+$/i.test(liveUrl))return res.status(400).json({error:'Live URL must start with https://'});
- const q=await pool.query(`insert into projects(owner_id,name,description,category,status,health,priority,progress,start_date,due_date,live_url) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *`,
- [req.userId,clean(b.name),clean(b.description)||'',clean(b.category)||'General',clean(b.status)||'active','on_track',clean(b.priority)||'medium',Math.min(100,Math.max(0,Number(b.progress)||0)),b.start_date||null,b.due_date||null,liveUrl]);
+ const apkUrl=clean(b.apk_url); if(apkUrl&&!/^https:\/\/[^\s]+$/i.test(apkUrl))return res.status(400).json({error:'APK URL must start with https://'});
+ const q=await pool.query(`insert into projects(owner_id,name,description,category,status,health,priority,progress,start_date,due_date,live_url,apk_url) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning *`,
+ [req.userId,clean(b.name),clean(b.description)||'',clean(b.category)||'General',clean(b.status)||'active','on_track',clean(b.priority)||'medium',Math.min(100,Math.max(0,Number(b.progress)||0)),b.start_date||null,b.due_date||null,liveUrl,apkUrl]);
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].id,req.userId,'Created project','project',q.rows[0].id,JSON.stringify({name:q.rows[0].name})]);
  res.status(201).json({item:q.rows[0]});
 }));
@@ -284,8 +286,9 @@ app.put('/api/projects/:id',asyncRoute(async(req,res)=>{
  if(!['low','medium','high','critical'].includes(priority))return res.status(400).json({error:'Invalid project priority'});
  const progress=Math.min(100,Math.max(0,Number(b.progress)||0));
  const liveUrl=clean(b.live_url); if(liveUrl&&!/^https:\/\/[^\s]+$/i.test(liveUrl))return res.status(400).json({error:'Live URL must start with https://'});
- const q=await pool.query(`update projects set name=$1,description=$2,category=$3,status=$4,priority=$5,progress=$6,start_date=$7,due_date=$8,live_url=$9,updated_at=now() where id=$10 and owner_id=$11 returning *`,
- [clean(b.name),clean(b.description)||'',clean(b.category)||'General',status,priority,progress,b.start_date||null,b.due_date||null,liveUrl,req.params.id,req.userId]);
+ const apkUrl=clean(b.apk_url); if(apkUrl&&!/^https:\/\/[^\s]+$/i.test(apkUrl))return res.status(400).json({error:'APK URL must start with https://'});
+ const q=await pool.query(`update projects set name=$1,description=$2,category=$3,status=$4,priority=$5,progress=$6,start_date=$7,due_date=$8,live_url=$9,apk_url=$10,updated_at=now() where id=$11 and owner_id=$12 returning *`,
+ [clean(b.name),clean(b.description)||'',clean(b.category)||'General',status,priority,progress,b.start_date||null,b.due_date||null,liveUrl,apkUrl,req.params.id,req.userId]);
  if(!q.rowCount)return res.status(404).json({error:'Project not found'});
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].id,req.userId,'Updated project','project',q.rows[0].id,JSON.stringify({name:q.rows[0].name})]);
  res.json({item:q.rows[0]});
