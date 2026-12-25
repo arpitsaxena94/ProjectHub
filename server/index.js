@@ -212,6 +212,17 @@ await pool.query('alter table projects add column if not exists live_url text');
 await pool.query('alter table projects add column if not exists staging_url text');
 await pool.query('alter table projects add column if not exists apk_url text');
 await pool.query('alter table projects add column if not exists icon_url text');
+await pool.query("alter table projects add column if not exists current_version text not null default '1.0.0'");
+await pool.query('alter table projects add column if not exists version_code integer not null default 1');
+await pool.query("alter table projects add column if not exists staging_status text not null default 'unknown'");
+await pool.query("alter table projects add column if not exists testing_status text not null default 'unknown'");
+await pool.query("alter table projects add column if not exists production_status text not null default 'unknown'");
+await pool.query('alter table projects add column if not exists test_passed integer not null default 0');
+await pool.query('alter table projects add column if not exists test_failed integer not null default 0');
+await pool.query('alter table projects add column if not exists build_count integer not null default 0');
+await pool.query('alter table projects add column if not exists failed_build_count integer not null default 0');
+await pool.query('alter table projects add column if not exists release_count integer not null default 0');
+await pool.query(`create table if not exists project_versions (id bigserial primary key, project_id uuid not null references projects(id) on delete cascade, version text not null, version_code integer not null, release_type text not null default 'production', branch text, commit_sha text, workflow_run_id bigint, workflow_url text, artifact_name text, artifact_url text, status text not null default 'built', changelog text, created_at timestamptz not null default now(), unique(project_id,version))`);
 await pool.query('create unique index if not exists projects_owner_github_repo_unique on projects(owner_id,github_repo_full_name) where github_repo_full_name is not null');
 function githubEncryptionKey(){const v=process.env.GITHUB_TOKEN_ENCRYPTION_KEY||'';if(!/^[a-f0-9]{64}$/i.test(v))throw new Error('GITHUB_TOKEN_ENCRYPTION_KEY must be a 64-character hex key.');return Buffer.from(v,'hex');}
 function encryptGithubToken(token){const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',githubEncryptionKey(),iv),data=Buffer.concat([c.update(token,'utf8'),c.final()]);return [iv.toString('hex'),c.getAuthTag().toString('hex'),data.toString('hex')].join('.');}
@@ -310,7 +321,7 @@ app.get('/api/github/activity',asyncRoute(async(req,res)=>{const repo=clean(req.
 app.get('/api/github/branches',asyncRoute(async(req,res)=>{const repo=clean(req.query.repo);if(!repo||! /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo))return res.status(400).json({error:'Choose a valid repository.'});const owned=await pool.query('select github_default_branch from projects where owner_id=$1 and github_repo_full_name=$2 limit 1',[req.userId,repo]);if(!owned.rowCount)return res.status(404).json({error:'Repository not found in your ProjectHub workspace.'});const connection=await pool.query('select token_encrypted from github_connections where user_id=$1',[req.userId]);if(!connection.rowCount)return res.status(400).json({error:'Connect your GitHub account first.'});const branches=await githubRequest('https://api.github.com/repos/'+repo+'/branches?per_page=100',decryptGithubToken(connection.rows[0].token_encrypted));if(!Array.isArray(branches))return res.status(502).json({error:'Unexpected GitHub branches response.'});res.json({repository:repo,items:branches.map(b=>({name:b.name,protected:Boolean(b.protected),is_default:b.name===(owned.rows[0].github_default_branch||'main'),sha:b.commit?.sha||null,url:b.commit?.url||null}))});}));
 app.delete('/api/github/disconnect',asyncRoute(async(req,res)=>{await pool.query('delete from github_connections where user_id=$1',[req.userId]);res.json({disconnected:true,projectsKept:true});}));
 app.get('/api/projects',asyncRoute(async(req,res)=>{
- const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,github_repo_full_name,github_url,github_default_branch,github_visibility,github_archived,live_url,staging_url,apk_url,icon_url,created_at,updated_at from projects where owner_id=$1 or id in (select project_id from project_members where user_id=$1 and status='active') order by updated_at desc nulls last,created_at desc`,[req.userId]);
+ const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,github_repo_full_name,github_url,github_default_branch,github_visibility,github_archived,live_url,staging_url,apk_url,icon_url,current_version,version_code,staging_status,testing_status,production_status,test_passed,test_failed,build_count,failed_build_count,release_count,created_at,updated_at from projects where owner_id=$1 or id in (select project_id from project_members where user_id=$1 and status='active') order by updated_at desc nulls last,created_at desc`,[req.userId]);
  res.json({items:q.rows});
 }));
 app.post('/api/projects',asyncRoute(async(req,res)=>{
