@@ -98,3 +98,16 @@
 
 /* Always-visible account sign-out action */
 .logout-topbar{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:34px;padding:0 12px;border:1px solid #e6eaf2;border-radius:9px;background:#fff;color:#596579;font-size:12px;font-weight:650;cursor:pointer;white-space:nowrap}.logout-topbar:hover{background:#fff5f5;border-color:#f1caca;color:#d34b4b}.logout-topbar svg{flex:none}@media(max-width:600px){.logout-topbar{height:32px;padding:0 9px;font-size:11px}.top-actions{gap:6px}.small-avatar{display:none}}
+
+/* Gantt milestone markers */
+.gantt-milestone-row{background:#fcfcff}
+.gantt-milestone-task{background:#fcfcff}
+.gantt-milestone-task b{color:#4f5c78}
+.gantt-milestone-marker{position:absolute;top:0;bottom:0;transform:translateX(-50%);width:18px;min-width:18px;padding:0;border:0;background:transparent;cursor:pointer;z-index:1}
+.gantt-milestone-marker i{position:absolute;left:50%;top:50%;width:12px;height:12px;transform:translate(-50%,-50%) rotate(45deg);border:2px solid #8b95a7;border-radius:2px;background:#fff;box-shadow:0 1px 3px #17233a24}
+.gantt-milestone-marker span{position:absolute;left:15px;top:50%;transform:translateY(-50%);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 6px;border-radius:5px;background:#ffffffed;color:#647087;font-size:9px;pointer-events:none}
+.gantt-milestone-marker.in_progress i{border-color:#547be8;background:#547be8}
+.gantt-milestone-marker.completed i{border-color:#21a67a;background:#21a67a}
+.gantt-milestone-marker.missed i,.gantt-milestone-marker.late i{border-color:#e36b61;background:#e36b61}
+.gantt-milestone-marker.upcoming i{border-color:#8994a8;background:#fff}
+.gantt-milestone-legend{display:inline-block;width:9px;height:9px;margin-right:1px;transform:rotate(45deg);border:2px solid #8994a8;border-radius:2px;background:#fff}
