@@ -230,7 +230,7 @@ app.post('/api/integrations/:provider/connect',asyncRoute(async(req,res)=>{const
  if(provider==='render'){const data=await externalApi('render','https://api.render.com/v1/services?limit=1',token);if(!Array.isArray(data))throw new Error('Unexpected Render services response.');label='Render workspace';}
  else if(provider==='neon'){const data=await externalApi('neon','https://console.neon.tech/api/v2/projects?limit=1',token);if(!Array.isArray(data.projects))throw new Error('Unexpected Neon projects response.');label='Neon account';}
  else if(provider==='linear'){const r=await fetch('https://api.linear.app/graphql',{method:'POST',headers:{Authorization:token,'Content-Type':'application/json'},body:JSON.stringify({query:'query { viewer { id name email } }'})});const d=await r.json();if(!r.ok||d.errors?.length||!d.data?.viewer)throw Object.assign(new Error(d.errors?.[0]?.message||'Linear API key validation failed.'),{status:r.status||400});label=d.data.viewer.name||'Linear account';}
- else if(provider==='stripe'){const d=await externalApi('stripe','https://api.stripe.com/v1/account',token);label=d.business_profile?.name||d.settings?.dashboard?.display_name||d.email||'Stripe account';}
+ else if(provider==='stripe'){const d=await externalApi('stripe','https://api.stripe.com/v1/account',token);await externalApi('stripe','https://api.stripe.com/v1/charges?limit=1',token);label=d.business_profile?.name||d.settings?.dashboard?.display_name||d.email||'Stripe account';}
  else if(provider==='posthog'){baseUrl=String(req.body?.baseUrl||'https://us.posthog.com').replace(/\/$/,'');if(!['https://us.posthog.com','https://eu.posthog.com'].includes(baseUrl))throw new Error('Choose the official US or EU PostHog host.');const r=await fetch(baseUrl+'/api/projects/',{headers:{Authorization:'Bearer '+token,Accept:'application/json'}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(d.detail||'PostHog API key validation failed.'),{status:r.status});label='PostHog '+(baseUrl.includes('eu.')?'EU':'US');}
  }catch(e){return res.status(e.status||400).json({error:e.message});}
  await pool.query(`insert into external_integrations(user_id,provider,token_encrypted,account_label,base_url,connected_at,last_checked_at) values($1,$2,$3,$4,$5,now(),now()) on conflict(user_id,provider) do update set token_encrypted=excluded.token_encrypted,account_label=excluded.account_label,base_url=excluded.base_url,connected_at=now(),last_checked_at=now()`,[req.userId,provider,encryptGithubToken(token),label,baseUrl]);res.json({connected:true,provider,account_label:label});}));
@@ -262,7 +262,7 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
   const data=await response.json().catch(()=>({}));if(!response.ok||(data.errors&&data.errors.length))throw new Error('Linear API request failed.');
   const rows=data.data.issues.nodes||[],points=empty();
   for(const item of rows){const i=dayMap[String(item.updatedAt||'').slice(0,10)];if(i!==undefined)points[i].value++;}
-  const open=rows.filter(x=>!['completed','canceled'].includes(String(x.state?.type||'').toLowerCase()));
+  const open=rows.filter(x=>!['completed','cancelled','canceled'].includes(String(x.state?.type||'').toLowerCase()));
   const completed=rows.filter(x=>String(x.state?.type||'').toLowerCase()==='completed');
   providers.linear={connected:true,account:data.data.viewer?.name||'Linear',totalIssues:rows.length,openIssues:open.length,completedIssues:completed.length,updatedIssues:points.reduce((a,x)=>a+x.value,0),points};
   await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'linear']);
@@ -270,7 +270,7 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
  if(links.stripe){try{
   const token=decryptGithubToken(links.stripe.token_encrypted),account=await externalApi('stripe','https://api.stripe.com/v1/account',token);
   const currency=String(account.default_currency||'usd').toLowerCase(),start=Math.floor(Date.now()/1000)-13*86400;
-  const charges=await externalApi('stripe','https://api.stripe.com/v1/charges?limit=100&created%5Bgte%5D='+start,token),rows=charges.data||[],points=empty(),revenue={};
+  const rows=[];let cursor=null;for(let page=0;page<5;page++){const params=new URLSearchParams({limit:'100','created[gte]':String(start)});if(cursor)params.set('starting_after',cursor);const charges=await externalApi('stripe','https://api.stripe.com/v1/charges?'+params.toString(),token);const batch=charges.data||[];rows.push(...batch);if(!charges.has_more||!batch.length)break;cursor=batch[batch.length-1].id;}const points=empty(),revenue={};
   let success=0,failed=0;for(const item of rows){const i=dayMap[new Date(Number(item.created||0)*1000).toISOString().slice(0,10)];if(item.paid){success++;const cur=String(item.currency||currency).toLowerCase();revenue[cur]=(revenue[cur]||0)+Math.max(0,Number(item.amount||0)-Number(item.amount_refunded||0));if(i!==undefined)points[i].value++;}else failed++;}
   providers.stripe={connected:true,currency,successfulPayments:success,failedPayments:failed,revenueByCurrency:revenue,points};
   await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'stripe']);
@@ -284,7 +284,7 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
   const qr=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({query:{kind:'HogQLQuery',query:query}})}),qd=await qr.json().catch(()=>({}));
   if(!qr.ok)throw new Error('PostHog query failed.');
   const points=empty();let total=0;for(const row of qd.results||[]){const i=dayMap[String(row[0]).slice(0,10)],n=Number(row[1]||0);total+=n;if(i!==undefined)points[i].value=n;}
-  providers.posthog={connected:true,projectName:project.name||'PostHog project',pageviews:total,uniqueVisitors:0,points};
+  const totalQuery="SELECT uniqExact(person_id) AS visitors FROM events WHERE timestamp >= now() - INTERVAL 13 DAY AND event = '$pageview'";const totalResponse=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({query:{kind:'HogQLQuery',query:totalQuery}})});const totalData=await totalResponse.json().catch(()=>({}));if(!totalResponse.ok)throw new Error('PostHog visitor totals query failed.');const uniqueVisitors=Number(totalData.results?.[0]?.[0]||0);providers.posthog={connected:true,projectName:project.name||'PostHog project',pageviews:total,uniqueVisitors,points};
   await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'posthog']);
  }catch(e){errors.posthog=e.message;}}
  for(const provider of Object.keys(errors))providers[provider].error=errors[provider];
