@@ -249,7 +249,47 @@ app.get('/api/integrations/:provider/overview',asyncRoute(async(req,res)=>{const
  if(provider==='posthog'){const base=q.rows[0].base_url||'https://us.posthog.com';const r=await fetch(base+'/api/projects/',{headers:{Authorization:'Bearer '+token,Accept:'application/json'}});const d=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(d.detail||'PostHog request failed.'),{status:r.status});overview={account:base.includes('eu.')?'PostHog EU':'PostHog US',projects:(d.results||d||[]).map(p=>({id:p.id,name:p.name,created_at:p.created_at}))};}
  await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,provider]);res.json({overview});}));
 
-app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{res.json({providers:{}});}));
+app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
+ const q=await pool.query('select provider,token_encrypted,base_url from external_integrations where user_id=$1 and provider=any($2::varchar[])',[req.userId,['linear','stripe','posthog']]);
+ const links={};for(const row of q.rows)links[row.provider]=row;
+ const days=[];for(let i=13;i>=0;i--){const d=new Date();d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()-i);days.push(d.toISOString().slice(0,10));}
+ const empty=()=>days.map(day=>({day,value:0})),dayMap={};days.forEach((day,i)=>dayMap[day]=i);
+ const providers={linear:{connected:!!links.linear,openIssues:0,completedIssues:0,updatedIssues:0,points:empty()},stripe:{connected:!!links.stripe,successfulPayments:0,failedPayments:0,revenueByCurrency:{},currency:'usd',points:empty()},posthog:{connected:!!links.posthog,pageviews:0,uniqueVisitors:0,points:empty()}};
+ const errors={};
+ if(links.linear){try{
+  const token=decryptGithubToken(links.linear.token_encrypted);
+  const response=await fetch('https://api.linear.app/graphql',{method:'POST',headers:{Authorization:token,'Content-Type':'application/json'},body:JSON.stringify({query:'query { viewer { name } issues(first: 100) { nodes { identifier title updatedAt state { name type } } } }'})});
+  const data=await response.json().catch(()=>({}));if(!response.ok||(data.errors&&data.errors.length))throw new Error('Linear API request failed.');
+  const rows=data.data.issues.nodes||[],points=empty();
+  for(const item of rows){const i=dayMap[String(item.updatedAt||'').slice(0,10)];if(i!==undefined)points[i].value++;}
+  const open=rows.filter(x=>!['completed','canceled'].includes(String(x.state?.type||'').toLowerCase()));
+  const completed=rows.filter(x=>String(x.state?.type||'').toLowerCase()==='completed');
+  providers.linear={connected:true,account:data.data.viewer?.name||'Linear',totalIssues:rows.length,openIssues:open.length,completedIssues:completed.length,updatedIssues:points.reduce((a,x)=>a+x.value,0),points};
+  await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'linear']);
+ }catch(e){errors.linear=e.message;}}
+ if(links.stripe){try{
+  const token=decryptGithubToken(links.stripe.token_encrypted),account=await externalApi('stripe','https://api.stripe.com/v1/account',token);
+  const currency=String(account.default_currency||'usd').toLowerCase(),start=Math.floor(Date.now()/1000)-13*86400;
+  const charges=await externalApi('stripe','https://api.stripe.com/v1/charges?limit=100&created%5Bgte%5D='+start,token),rows=charges.data||[],points=empty(),revenue={};
+  let success=0,failed=0;for(const item of rows){const i=dayMap[new Date(Number(item.created||0)*1000).toISOString().slice(0,10)];if(item.paid){success++;const cur=String(item.currency||currency).toLowerCase();revenue[cur]=(revenue[cur]||0)+Math.max(0,Number(item.amount||0)-Number(item.amount_refunded||0));if(i!==undefined)points[i].value++;}else failed++;}
+  providers.stripe={connected:true,currency,successfulPayments:success,failedPayments:failed,revenueByCurrency:revenue,points};
+  await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'stripe']);
+ }catch(e){errors.stripe=e.message;}}
+ if(links.posthog){try{
+  const token=decryptGithubToken(links.posthog.token_encrypted),base=links.posthog.base_url||'https://us.posthog.com';
+  const response=await fetch(base+'/api/projects/',{headers:{Authorization:'Bearer '+token,Accept:'application/json'}}),data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error('PostHog projects request failed.');
+  const project=(data.results||data)[0];if(!project)throw new Error('No PostHog project found.');
+  const url=base+'/api/projects/'+project.id+'/query/',query="SELECT toDate(timestamp) AS day, count() AS pageviews FROM events WHERE timestamp >= now() - INTERVAL 13 DAY AND event = '$pageview' GROUP BY day ORDER BY day";
+  const qr=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({query:{kind:'HogQLQuery',query:query}})}),qd=await qr.json().catch(()=>({}));
+  if(!qr.ok)throw new Error('PostHog query failed.');
+  const points=empty();let total=0;for(const row of qd.results||[]){const i=dayMap[String(row[0]).slice(0,10)],n=Number(row[1]||0);total+=n;if(i!==undefined)points[i].value=n;}
+  providers.posthog={connected:true,projectName:project.name||'PostHog project',pageviews:total,uniqueVisitors:0,points};
+  await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'posthog']);
+ }catch(e){errors.posthog=e.message;}}
+ for(const provider of Object.keys(errors))providers[provider].error=errors[provider];
+ res.json({rangeDays:14,days,providers,checkedAt:new Date().toISOString()});
+}));
 app.get('/api/github/status',asyncRoute(async(req,res)=>{const q=await pool.query('select github_login,avatar_url,connected_at,last_synced_at,last_sync_count from github_connections where user_id=$1',[req.userId]);res.json({connected:Boolean(q.rowCount),connection:q.rows[0]||null});}));
 app.post('/api/github/connect',asyncRoute(async(req,res)=>{const token=clean(req.body?.token);if(!token||token.length<20)return res.status(400).json({error:'Paste a valid GitHub fine-grained personal access token.'});let profile;try{profile=await githubRequest('https://api.github.com/user',token);await githubRequest('https://api.github.com/user/repos?per_page=1&affiliation=owner,collaborator,organization_member',token);}catch(e){return res.status(e.status||400).json({error:e.message});}const encrypted=encryptGithubToken(token);await pool.query(`insert into github_connections(user_id,github_login,avatar_url,token_encrypted,scopes,connected_at) values($1,$2,$3,$4,$5,now()) on conflict(user_id) do update set github_login=excluded.github_login,avatar_url=excluded.avatar_url,token_encrypted=excluded.token_encrypted,scopes=excluded.scopes,connected_at=now()`,[req.userId,profile.login,profile.avatar_url||null,encrypted,'fine-grained']);const count=await syncGithubRepositories(req.userId,token);res.json({connected:true,login:profile.login,synced:count});}));
 app.post('/api/github/sync',asyncRoute(async(req,res)=>{const q=await pool.query('select token_encrypted from github_connections where user_id=$1',[req.userId]);if(!q.rowCount)return res.status(400).json({error:'Connect your GitHub account first.'});const count=await syncGithubRepositories(req.userId,decryptGithubToken(q.rows[0].token_encrypted));res.json({synced:count});}));
