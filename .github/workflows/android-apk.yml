@@ -8,12 +8,15 @@ on:
   push:
     branches:
       - feature/android-apk
+      - feature/integrations-analytics
     paths:
       - "package.json"
       - "capacitor.config.json"
       - "assets/projecthub-icon.svg"
       - ".github/workflows/android-apk.yml"
       - "README.md"
+      - "src/**"
+      - "server/**"
 
 permissions:
   contents: read
@@ -38,6 +41,9 @@ jobs:
 
       - name: Install dependencies
         run: npm install
+
+      - name: Check API syntax
+        run: npm run check
 
       - name: Build web assets
         run: npm run build
