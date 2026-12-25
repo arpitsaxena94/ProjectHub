@@ -53,3 +53,8 @@ Required server settings: `DATABASE_URL`, `NEON_AUTH_JWKS_URL`. The frontend aut
 ## Android APK build
 
 The Android debug APK is built by the `Build ProjectHub Android APK` workflow on the `feature/android-apk` branch. The launcher icon is sourced from `assets/projecthub-icon.svg`.
+
+
+## Connected platform analytics
+
+The Overview page includes a 14-day activity dashboard for PostHog, Stripe and Linear. Connect each provider from **Integrations** using a read-only API key; credentials are encrypted by the server and analytics are read-only. Provider charts appear after successful connection.
