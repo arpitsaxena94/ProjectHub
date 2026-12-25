@@ -8,8 +8,8 @@ const end = source.indexOf('\nfunction ', start + 10);
 assert.notEqual(start, -1, 'GanttView component must exist');
 assert.notEqual(end, -1, 'GanttView component must have a bounded function body');
 const gantt = source.slice(start, end);
-const calendarCall = source.match(/<CalendarView[\\s\\S]*?\\/>/)?.[0] ?? '';
-const ganttCall = source.match(/<GanttView[\\s\\S]*?\\/>/)?.[0] ?? '';
+const calendarCall = source.match(/<CalendarView[\s\S]*?\/>/)?.[0] ?? '';
+const ganttCall = source.match(/<GanttView[\s\S]*?\/>/)?.[0] ?? '';
 
 test('Gantt receives milestone records and filters them by selected project', () => {
   assert.match(gantt, /milestones/);
