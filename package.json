@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently \"vite\" \"node --watch server/index.js\"",
-    "build": "npm run test:local-db && vite build",
+    "build": "npm run test:local-db && npm run test:gantt && vite build",
     "start": "node server/index.js",
     "check": "node --check server/index.js",
     "test:local-db": "node server/test-local-db.js",
     "android:sync": "cap sync android",
-    "android:open": "cap open android"
+    "android:open": "cap open android",
+    "test:gantt": "node --test tests/gantt.test.js"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",
