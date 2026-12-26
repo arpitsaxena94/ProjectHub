@@ -9,6 +9,7 @@ import { SignJWT } from 'jose';
 import { createLocalPool } from './local-db.js';
 import { fileURLToPath } from 'node:url';
 import { offlineSync } from './offline-sync.js';
+import { createServiceSyncHandler } from './service-sync.js';
 
 const { Pool } = pg;
 const app = express();
@@ -75,6 +76,15 @@ if (LOCAL_MODE) {
     res.json({token,user:safe});
   }));
 }
+// Dedicated machine-to-machine sync route. Kept outside user-session auth.
+await pool.query("alter table projects add column if not exists external_source text");
+await pool.query("alter table projects add column if not exists external_key text");
+await pool.query("create unique index if not exists projects_external_sync_unique on projects(owner_id,external_source,external_key) where external_source is not null and external_key is not null");
+await pool.query("alter table project_tasks add column if not exists external_source text");
+await pool.query("alter table project_tasks add column if not exists external_key text");
+await pool.query("create unique index if not exists project_tasks_external_sync_unique on project_tasks(project_id,external_source,external_key) where external_source is not null and external_key is not null");
+app.post('/api/service/v1/sync', createServiceSyncHandler({ pool, token: process.env.PROJECTHUB_API_KEY, ownerId: process.env.PROJECTHUB_SERVICE_OWNER_ID }));
+
 app.use('/api',auth);
 await pool.query('alter table project_tasks add column if not exists start_date date');
 await pool.query(`create table if not exists task_dependencies (
