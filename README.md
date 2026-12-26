@@ -58,3 +58,8 @@ The Android debug APK is built by the `Build ProjectHub Android APK` workflow on
 ## Connected platform analytics
 
 The Overview page includes a 14-day activity dashboard for PostHog, Stripe and Linear. Connect each provider from **Integrations** using a read-only API key; credentials are encrypted by the server and analytics are read-only. Provider charts appear after successful connection.
+
+
+## Windows desktop EXE
+
+The Windows desktop build uses Electron and runs the local ProjectHub API with an embedded PGlite database. Install the generated NSIS setup EXE or run the portable EXE. Local account and workspace data are stored under the current Windows user's application data folder and remain on that PC; this desktop mode is separate from the hosted Render/Neon workspace. The Windows build workflow publishes both EXE files as the `ProjectHub-Windows-EXE` artifact. The app needs no Neon credentials for local mode.
