@@ -145,7 +145,7 @@ function moveToken(tokenId) {
   else nextTurn(false);
   save();render();
 }
-function nextTurn(increment=true){if(increment)round++;current=(current+1)%players.length;dice=null;canRoll=true;render();message(players[current].label+', it is your turn. Roll the dice.');save();}
+function nextTurn(){current=(current+1)%players.length;if(current===0)round++;dice=null;canRoll=true;render();message(players[current].label+', it is your turn. Roll the dice.');save();}
 function startGame(){initPlayers(playerCount);current=0;dice=null;canRoll=true;round=1;gameOver=false;$('#setup').hidden=true;$('#game').hidden=false;track('chausar_game_started',{player_count:playerCount});render();message(players[0].label+', roll a six to enter the board.');save();}
 function newGame(){if(players.length&&!confirm('Start a new game? Your current match will be replaced.'))return;localStorage.removeItem('chausar-match');$('#game').hidden=true;$('#setup').hidden=false;players=[];dice=null;gameOver=false;playerSetup();}
 $('#startBtn').addEventListener('click',startGame);
