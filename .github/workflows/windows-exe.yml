@@ -1,0 +1,67 @@
+name: Build ProjectHub Windows EXE
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - feature/service-to-service-api
+      - main
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "electron/**"
+      - "server/**"
+      - "src/**"
+      - "assets/projecthub-icon.svg"
+      - ".github/workflows/windows-exe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Verify source and tests
+        run: |
+          npm run check
+          npm run test:local-db
+          npm run test:gantt
+
+      - name: Build web application
+        run: npm run build
+
+      - name: Generate Windows application icon
+        shell: pwsh
+        run: |
+          python -m pip install --quiet pillow cairosvg
+          python -c "import cairosvg; cairosvg.svg2png(url='assets/projecthub-icon.svg', write_to='$env:TEMP/projecthub-icon.png', output_width=256, output_height=256)"
+          python -c "from PIL import Image; Image.open(r'$env:TEMP/projecthub-icon.png').save('assets/projecthub-icon.ico', format='ICO', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+
+      - name: Package Windows installer and portable EXE
+        run: npx electron-builder --win nsis portable
+
+      - name: Upload Windows builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: ProjectHub-Windows-EXE
+          path: |
+            release/*.exe
+            !release/*-unpacked/**
+          if-no-files-found: error
+          retention-days: 14
