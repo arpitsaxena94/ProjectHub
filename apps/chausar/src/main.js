@@ -49,6 +49,7 @@ function restore() {
 }
 function posFor(player,token) {
   if(token.steps<0) return player.base[token.id];
+  if(token.steps>=57) return [7,7];
   if(token.steps>=52) return player.lane[Math.min(4,token.steps-52)];
   return PATH[(player.start+token.steps)%52];
 }
