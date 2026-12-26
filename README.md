@@ -58,3 +58,16 @@ The Android debug APK is built by the `Build ProjectHub Android APK` workflow on
 ## Connected platform analytics
 
 The Overview page includes a 14-day activity dashboard for PostHog, Stripe and Linear. Connect each provider from **Integrations** using a read-only API key; credentials are encrypted by the server and analytics are read-only. Provider charts appear after successful connection.
+
+## Machine-to-machine project sync
+
+ProjectHub exposes `POST /api/service/v1/sync` for trusted CI workflows. Configure these **server-only Render environment variables** before enabling a client workflow:
+
+- `PROJECTHUB_API_KEY`: a long, randomly generated secret. Keep it only in Render and the calling repository's Actions secret store; never use a `VITE_` prefix or commit the value.
+- `PROJECTHUB_SERVICE_OWNER_ID`: the Neon Auth user subject (`sub`) that owns the destination workspace.
+
+The route is separate from browser session authentication and uses a constant-time token comparison. It validates project/task fields and dates, limits each request to 100 tasks, and upserts by `source + external_key` so retries update the same records instead of duplicating them. Project and task writes run in one database transaction. The response includes project created/updated state and task created/updated counts.
+
+Example request shape: `{ "source": "chausar", "project": { "external_key": "owner/repo", "name": "Project" }, "tasks": [] }`.
+
+If either server variable is missing, the endpoint returns 503. Invalid credentials return 401. Rotate the secret in Render and every caller's repository secrets together; do not paste it into chat or source control.
