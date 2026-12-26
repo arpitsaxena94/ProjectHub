@@ -277,7 +277,7 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
  const links={};for(const row of q.rows)links[row.provider]=row;
  const days=[];for(let i=13;i>=0;i--){const d=new Date();d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()-i);days.push(d.toISOString().slice(0,10));}
  const empty=()=>days.map(day=>({day,value:0})),dayMap={};days.forEach((day,i)=>dayMap[day]=i);
- const providers={linear:{connected:!!links.linear,openIssues:0,completedIssues:0,updatedIssues:0,points:empty()},stripe:{connected:!!links.stripe,successfulPayments:0,failedPayments:0,revenueByCurrency:{},currency:'usd',points:empty()},posthog:{connected:!!links.posthog,pageviews:0,uniqueVisitors:0,points:empty()}};
+ const providers={linear:{connected:!!links.linear,openIssues:0,completedIssues:0,updatedIssues:0,points:empty()},stripe:{connected:!!links.stripe,points:empty()},posthog:{connected:!!links.posthog,points:empty()}};
  const errors={};
  if(links.linear){try{
   const token=decryptGithubToken(links.linear.token_encrypted);
@@ -290,26 +290,6 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
   providers.linear={connected:true,account:data.data.viewer?.name||'Linear',totalIssues:rows.length,openIssues:open.length,completedIssues:completed.length,updatedIssues:points.reduce((a,x)=>a+x.value,0),points};
   await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'linear']);
  }catch(e){errors.linear=e.message;}}
- if(links.stripe){try{
-  const token=decryptGithubToken(links.stripe.token_encrypted),account=await externalApi('stripe','https://api.stripe.com/v1/account',token);
-  const currency=String(account.default_currency||'usd').toLowerCase(),start=Math.floor(Date.now()/1000)-13*86400;
-  const rows=[];let cursor=null;for(let page=0;page<5;page++){const params=new URLSearchParams({limit:'100','created[gte]':String(start)});if(cursor)params.set('starting_after',cursor);const charges=await externalApi('stripe','https://api.stripe.com/v1/charges?'+params.toString(),token);const batch=charges.data||[];rows.push(...batch);if(!charges.has_more||!batch.length)break;cursor=batch[batch.length-1].id;}const points=empty(),revenue={};
-  let success=0,failed=0;for(const item of rows){const i=dayMap[new Date(Number(item.created||0)*1000).toISOString().slice(0,10)];if(item.paid){success++;const cur=String(item.currency||currency).toLowerCase();revenue[cur]=(revenue[cur]||0)+Math.max(0,Number(item.amount||0)-Number(item.amount_refunded||0));if(i!==undefined)points[i].value++;}else failed++;}
-  providers.stripe={connected:true,currency,successfulPayments:success,failedPayments:failed,revenueByCurrency:revenue,points};
-  await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'stripe']);
- }catch(e){errors.stripe=e.message;}}
- if(links.posthog){try{
-  const token=decryptGithubToken(links.posthog.token_encrypted),base=links.posthog.base_url||'https://us.posthog.com';
-  const response=await fetch(base+'/api/projects/',{headers:{Authorization:'Bearer '+token,Accept:'application/json'}}),data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error('PostHog projects request failed.');
-  const project=(data.results||data)[0];if(!project)throw new Error('No PostHog project found.');
-  const url=base+'/api/projects/'+project.id+'/query/',query="SELECT toDate(timestamp) AS day, count() AS pageviews FROM events WHERE timestamp >= now() - INTERVAL 13 DAY AND event = '$pageview' GROUP BY day ORDER BY day";
-  const qr=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({query:{kind:'HogQLQuery',query:query}})}),qd=await qr.json().catch(()=>({}));
-  if(!qr.ok)throw new Error('PostHog query failed.');
-  const points=empty();let total=0;for(const row of qd.results||[]){const i=dayMap[String(row[0]).slice(0,10)],n=Number(row[1]||0);total+=n;if(i!==undefined)points[i].value=n;}
-  const totalQuery="SELECT uniqExact(person_id) AS visitors FROM events WHERE timestamp >= now() - INTERVAL 13 DAY AND event = '$pageview'";const totalResponse=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({query:{kind:'HogQLQuery',query:totalQuery}})});const totalData=await totalResponse.json().catch(()=>({}));if(!totalResponse.ok)throw new Error('PostHog visitor totals query failed.');const uniqueVisitors=Number(totalData.results?.[0]?.[0]||0);providers.posthog={connected:true,projectName:project.name||'PostHog project',pageviews:total,uniqueVisitors,points};
-  await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'posthog']);
- }catch(e){errors.posthog=e.message;}}
  for(const provider of Object.keys(errors))providers[provider].error=errors[provider];
  res.json({rangeDays:14,days,providers,checkedAt:new Date().toISOString()});
 }));
