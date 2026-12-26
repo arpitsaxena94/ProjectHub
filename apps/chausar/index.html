@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#17140f" />
+    <meta name="description" content="Chausar — a timeless Indian strategy board game. Play locally with 2–4 players." />
+    <title>Chausar — The Royal Game</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Chausar home"><span class="brand-mark">चौ</span><span>CHAUSAR<small>THE ROYAL GAME</small></span></a>
+        <div class="top-actions"><span class="live-pill"><i></i> LOCAL PLAY</span><button id="rulesBtn" class="ghost-btn">Rules</button></div>
+      </header>
+      <main class="shell">
+        <section class="intro">
+          <div><p class="eyebrow">AN ANCIENT GAME, REBORN</p><h1>Play your <em>destiny.</em></h1><p class="subhead">A modern tribute to the classic Indian game of Chaupar. Gather your people, roll the dice and race your gotis home.</p></div>
+          <div class="intro-stamp"><span>✦</span><b>EST.</b><small>ANCIENT INDIA</small></div>
+        </section>
+        <section id="setup" class="setup-panel">
+          <div class="setup-copy"><span class="step-label">01 / NEW GAME</span><h2>Gather around the board</h2><p>Choose how many players are joining this round.</p></div>
+          <div class="player-count" role="group" aria-label="Number of players"><button data-count="2">2 <small>PLAYERS</small></button><button data-count="3">3 <small>PLAYERS</small></button><button data-count="4" class="selected">4 <small>PLAYERS</small></button></div>
+          <div class="setup-players" id="playerSetup"></div>
+          <button id="startBtn" class="primary-btn">Start the game <span>↗</span></button>
+        </section>
+        <section id="game" class="game-layout" hidden>
+          <div class="board-panel">
+            <div class="board-heading"><div><span class="step-label">THE CHAUSAR BOARD</span><h2>Four paths. One victory.</h2></div><span class="round-chip" id="roundLabel">ROUND 01</span></div>
+            <div class="board-wrap"><svg id="board" viewBox="0 0 600 600" role="img" aria-label="Chausar game board"></svg></div>
+            <div class="board-legend"><span><i class="legend-safe"></i> Safe square</span><span><i class="legend-home"></i> Home lane</span><span><i class="legend-token"></i> Select a glowing goti to move</span></div>
+          </div>
+          <aside class="game-side">
+            <section class="turn-card" id="turnCard"><span class="step-label">CURRENT TURN</span><div class="turn-player"><i id="turnSwatch"></i><div><b id="turnName">Player 1</b><small id="turnHint">Roll the dice to begin</small></div></div><div class="dice-stage"><button id="diceBtn" class="dice" aria-label="Roll dice">⚄</button><span id="diceResult">TAP TO ROLL</span></div><p id="gameMessage" class="game-message">Roll a six to bring a goti onto the board.</p><button id="rollBtn" class="primary-btn roll-btn">Roll the dice <span>🎲</span></button></section>
+            <section class="score-card"><div class="section-head"><span class="step-label">PLAYERS</span><span class="muted" id="scoreSummary">0 / 4 home</span></div><div id="scoreList"></div></section>
+            <div class="side-actions"><button id="newGameBtn" class="outline-btn">↻ New game</button><button id="soundBtn" class="outline-btn" aria-pressed="false">♪ Sound off</button></div>
+            <p class="save-note">Your match is saved on this device automatically.</p>
+          </aside>
+        </section>
+        <section class="below-grid"><article><span class="step-label">THE OBJECTIVE</span><h3>Bring all four gotis home.</h3><p>Roll a six to enter. Move clockwise, capture rival gotis on open squares, and reach the centre with an exact roll.</p></article><article><span class="step-label">THE SPIRIT</span><h3>Fortune favours the bold.</h3><p>Safe squares protect your pieces. A six or a capture earns another turn. Plan your path and protect your lead.</p></article></section>
+        <footer><span>CHAUSAR · A GAME OF STRATEGY & FORTUNE</span><span>MADE FOR THE JOY OF PLAY</span></footer>
+      </main>
+      <dialog id="rulesDialog" class="modal"><div class="modal-head"><span class="step-label">HOW TO PLAY</span><button class="close-btn" id="closeRules" aria-label="Close">×</button></div><h2>The rules of Chausar</h2><ol><li><b>Enter the board:</b> Roll a six to bring a goti out of your courtyard.</li><li><b>Move clockwise:</b> Choose one highlighted goti after rolling. You need an exact count to reach home.</li><li><b>Capture:</b> Land on an opponent on a non-safe square to send their goti back to its courtyard.</li><li><b>Stay safe:</b> Marked safe squares protect every goti standing there.</li><li><b>Extra turn:</b> Rolling a six or capturing a goti grants another turn.</li><li><b>Win:</b> The first player to bring all four gotis home wins.</li></ol><p class="rules-note">This digital edition uses a simplified single-die, clockwise ruleset inspired by traditional Chaupar. House rules can vary by region.</p></dialog>
+      <dialog id="winnerDialog" class="modal winner-modal"><span class="winner-star">✦</span><span class="step-label">THE GAME IS WON</span><h2 id="winnerTitle">Victory!</h2><p id="winnerText"></p><button id="playAgainBtn" class="primary-btn">Play again <span>↗</span></button></dialog>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
