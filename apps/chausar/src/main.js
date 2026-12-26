@@ -68,8 +68,8 @@ function renderBoard() {
   svg.append(svgEl('path',{d:'M280 48 L280 552 M48 280 L552 280',stroke:'#c5b394','stroke-width':1.5,'stroke-dasharray':'4 7',opacity:.4}));
   PATH.forEach((p,i)=>{
     const [cx,cy]=xy(p),owner=COLORS.find(c=>c.start===i);
-    svg.append(svgEl('rect',{x:cx-18,y:cy-18,width:36,height:36,rx:8,fill:owner?owner.hex:'#fffaf0',stroke:isSafeSquare(i)?'#b38a43':'#d2c3a8','stroke-width':SAFE.has(i)?3:1.5}));
-    if(SAFE.has(i)) svg.append(svgEl('path',{d:`M ${cx} ${cy-8} l2.6 5.3 5.9.9 -4.3 4.1 1 5.8 -5.2-2.8 -5.2 2.8 1-5.8 -4.3-4.1 5.9-.9z`,fill:'#b38a43'}));
+    svg.append(svgEl('rect',{x:cx-18,y:cy-18,width:36,height:36,rx:8,fill:owner?owner.hex:'#fffaf0',stroke:isSafeSquare(i)?'#b38a43':'#d2c3a8','stroke-width':isSafeSquare(i)?3:1.5}));
+    if(isSafeSquare(i)) svg.append(svgEl('path',{d:`M ${cx} ${cy-8} l2.6 5.3 5.9.9 -4.3 4.1 1 5.8 -5.2-2.8 -5.2 2.8 1-5.8 -4.3-4.1 5.9-.9z`,fill:'#b38a43'}));
     if(owner) svg.append(svgEl('circle',{cx,cy,r:5,fill:'#fff4dc'}));
   });
   players.forEach(p=>p.lane.forEach((pos,i)=>{const [cx,cy]=xy(pos);svg.append(svgEl('rect',{x:cx-17,y:cy-17,width:34,height:34,rx:8,fill:p.hex,opacity:.28,stroke:p.hex,'stroke-width':1.5}));}));
