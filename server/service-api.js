@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import express from 'express';
 
 const hashToken = value => createHash('sha256').update(String(value)).digest('hex');
-const validDate = value => typeof value === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(value) ? value : null;
+const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
 const allowedProjectStatus = new Set(['planning','active','on_hold','completed','archived']);
 const allowedPriority = new Set(['low','medium','high','critical']);
 const allowedTaskStatus = new Set(['todo','in_progress','review','done','cancelled']);
@@ -137,7 +137,7 @@ export async function registerProjectHubServiceApi({ app, pool, auth, asyncRoute
       } else {
         let existing = null;
         const repo = clean(project.github_repo_full_name);
-        if (repo && /^[^/]+\\/[^/]+$/.test(repo)) {
+        if (repo && /^[^/]+\/[^/]+$/.test(repo)) {
           const found = await client.query('select id from projects where owner_id=$1 and github_repo_full_name=$2 limit 1', [req.userId, repo]);
           existing = found.rows[0]?.id || null;
         }
