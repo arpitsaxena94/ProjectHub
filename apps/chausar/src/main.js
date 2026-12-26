@@ -1,4 +1,5 @@
 import './style.css';
+import { canMoveToken, nextTokenSteps, isSafeSquare, isWinner } from './rules.js';
 
 const COLORS = [
   { id:'saffron', name:'Saffron', hex:'#e56a3a', dark:'#a64023', start:6, base:[[2,2],[4,2],[2,4],[4,4]], lane:[[7,1],[7,2],[7,3],[7,4],[7,5]] },
@@ -6,7 +7,6 @@ const COLORS = [
   { id:'indigo', name:'Indigo', hex:'#6576c9', dark:'#3f4d91', start:32, base:[[10,10],[12,10],[10,12],[12,12]], lane:[[7,13],[7,12],[7,11],[7,10],[7,9]] },
   { id:'rose', name:'Rose', hex:'#c65c83', dark:'#883653', start:45, base:[[2,10],[4,10],[2,12],[4,12]], lane:[[1,7],[2,7],[3,7],[4,7],[5,7]] }
 ];
-const SAFE = new Set([1,6,8,14,19,21,27,32,34,40,45,47]);
 const PATH = [];
 for(let x=1;x<=13;x++) PATH.push([x,0]);
 for(let y=1;y<=13;y++) PATH.push([14,y]);
@@ -68,7 +68,7 @@ function renderBoard() {
   svg.append(svgEl('path',{d:'M280 48 L280 552 M48 280 L552 280',stroke:'#c5b394','stroke-width':1.5,'stroke-dasharray':'4 7',opacity:.4}));
   PATH.forEach((p,i)=>{
     const [cx,cy]=xy(p),owner=COLORS.find(c=>c.start===i);
-    svg.append(svgEl('rect',{x:cx-18,y:cy-18,width:36,height:36,rx:8,fill:owner?owner.hex:'#fffaf0',stroke:SAFE.has(i)?'#b38a43':'#d2c3a8','stroke-width':SAFE.has(i)?3:1.5}));
+    svg.append(svgEl('rect',{x:cx-18,y:cy-18,width:36,height:36,rx:8,fill:owner?owner.hex:'#fffaf0',stroke:isSafeSquare(i)?'#b38a43':'#d2c3a8','stroke-width':SAFE.has(i)?3:1.5}));
     if(SAFE.has(i)) svg.append(svgEl('path',{d:`M ${cx} ${cy-8} l2.6 5.3 5.9.9 -4.3 4.1 1 5.8 -5.2-2.8 -5.2 2.8 1-5.8 -4.3-4.1 5.9-.9z`,fill:'#b38a43'}));
     if(owner) svg.append(svgEl('circle',{cx,cy,r:5,fill:'#fff4dc'}));
   });
@@ -91,7 +91,7 @@ function renderBoard() {
 }
 function legalTokens() {
   if(dice===null)return [];
-  return players[current].tokens.filter(t=>t.steps<57&&((t.steps===-1&&dice===6)||(t.steps>=0&&t.steps+dice<=57)));
+  return players[current].tokens.filter(t=>canMoveToken(t.steps,dice));
 }
 function renderScores() {
   $('#scoreList').innerHTML=players.map((p,i)=>`<div class="score-row ${i===current?'active':''}"><i style="--player:${p.hex}"></i><div class="score-name"><b>${escapeHTML(p.label)}</b><small>${p.tokens.filter(t=>t.steps===57).length} home · ${p.tokens.filter(t=>t.steps>=0&&t.steps<57).length} on board</small></div><div class="score-tokens">${p.tokens.map(t=>`<span class="${t.steps===57?'done':''}"></span>`).join('')}</div></div>`).join('');
@@ -127,11 +127,11 @@ function moveToken(tokenId) {
   const p=players[current],token=p.tokens.find(t=>t.id===tokenId);
   if(!token||!legalTokens().some(t=>t.id===tokenId))return;
   const rolled=dice,wasHome=token.steps===-1;
-  token.steps=wasHome?0:token.steps+rolled;
+  token.steps=nextTokenSteps(token.steps,rolled);
   let captured=0;
   if(token.steps<52){
     const pos=posFor(p,token);
-    if(!SAFE.has((p.start+token.steps)%52)){
+    if(!isSafeSquare((p.start+token.steps)%52)){
       players.filter(q=>q.id!==p.id).forEach(q=>q.tokens.forEach(t=>{const other=posFor(q,t);if(t.steps>=0&&t.steps<52&&other[0]===pos[0]&&other[1]===pos[1]){t.steps=-1;captured++;}}));
     }
   }
@@ -140,7 +140,7 @@ function moveToken(tokenId) {
   else if(token.steps===57){message(p.label+' brought a goti home!');beep(880,.2);}
   else message(wasHome?'Your goti has entered the board.': 'Goti moved '+rolled+' spaces.');
   dice=null;
-  if(p.tokens.every(t=>t.steps===57)){gameOver=true;localStorage.removeItem('chausar-match');track('chausar_game_finished',{winner:p.id,player_count:players.length,round});$('#winnerTitle').textContent=p.label+' wins!';$('#winnerText').textContent='All four gotis have reached home. A brilliant game of Chausar.';$('#winnerDialog').showModal();render();return;}
+  if(isWinner(p.tokens.map(t=>t.steps))){gameOver=true;localStorage.removeItem('chausar-match');track('chausar_game_finished',{winner:p.id,player_count:players.length,round});$('#winnerTitle').textContent=p.label+' wins!';$('#winnerText').textContent='All four gotis have reached home. A brilliant game of Chausar.';$('#winnerDialog').showModal();render();return;}
   if(rolled===6||captured){canRoll=true;message(captured?'Capture bonus! Roll again.':'Six! You get another turn.');}
   else nextTurn(false);
   save();render();
