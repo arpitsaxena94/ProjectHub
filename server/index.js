@@ -9,6 +9,7 @@ import { SignJWT } from 'jose';
 import { createLocalPool } from './local-db.js';
 import { fileURLToPath } from 'node:url';
 import { offlineSync } from './offline-sync.js';
+import { registerProjectHubServiceApi } from './service-api.js';
 
 const { Pool } = pg;
 const app = express();
@@ -75,6 +76,7 @@ if (LOCAL_MODE) {
     res.json({token,user:safe});
   }));
 }
+await registerProjectHubServiceApi({ app, pool, auth, asyncRoute, clean });
 app.use('/api',auth);
 await pool.query('alter table project_tasks add column if not exists start_date date');
 await pool.query(`create table if not exists task_dependencies (
