@@ -14,7 +14,7 @@ const ongoingAutomationApps=[
  {id:'infinity_lab',name:'Infinity Lab',repo:'infinity_lab',audit:'complete',auditLabel:'Audit complete',auditUrl:'https://github.com/arpitsaxena94/infinity_lab/issues/1'},
  {id:'lost_civilization',name:'Lost Civilization',repo:'lost_civilization',audit:'queued',auditLabel:'Queued'},
  {id:'Mystery_Box_Chrome',name:'Mystery Box Chrome',repo:'Mystery_Box_Chrome',audit:'queued',auditLabel:'Queued'},
- {id:'Science_Universe_3D_Interactive',name:'Science Universe 3D Interactive',repo:'Science_Universe_3D_Interactive',audit:'queued',auditLabel:'Queued'}
+ {id:'Science_Universe_3D_Interactive',name:'Science Universe 3D Interactive',repo:'Science_Universe_3D_Interactive',audit:'complete',auditLabel:'Audit complete',auditUrl:'https://github.com/arpitsaxena94/Science_Universe_3D_Interactive/issues/1'}
 ];
 const projectTemplates=[
  {id:'website',name:'Website Launch',category:'Digital',description:'Plan and launch a website from discovery to go-live.',priority:'high',tasks:['Define goals and target audience','Create sitemap and wireframes','Prepare content and assets','Build and review website','Test and launch website'],milestones:['Scope approved','Design approved','Website launched']},
