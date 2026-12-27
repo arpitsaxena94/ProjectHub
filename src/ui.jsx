@@ -12,7 +12,7 @@ const ongoingAutomationApps=[
  {id:'Human_Brain_Universe_3D',name:'Human Brain Universe 3D',repo:'Human_Brain_Universe_3D',audit:'complete',auditLabel:'Audit complete',auditUrl:'https://github.com/arpitsaxena94/Human_Brain_Universe_3D/issues/1'},
  {id:'impossible_world',name:'Impossible World',repo:'impossible_world',audit:'complete',auditLabel:'Audit complete',auditUrl:'https://github.com/arpitsaxena94/impossible_world/issues/1'},
  {id:'infinity_lab',name:'Infinity Lab',repo:'infinity_lab',audit:'complete',auditLabel:'Audit complete',auditUrl:'https://github.com/arpitsaxena94/infinity_lab/issues/1'},
- {id:'lost_civilization',name:'Lost Civilization',repo:'lost_civilization',audit:'queued',auditLabel:'Queued'},
+ {id:'lost_civilization',name:'Lost Civilization',repo:'lost_civilization',audit:'complete',auditLabel:'Audit complete',auditUrl:'https://github.com/arpitsaxena94/lost_civilization/issues/1'},
  {id:'Mystery_Box_Chrome',name:'Mystery Box Chrome',repo:'Mystery_Box_Chrome',audit:'queued',auditLabel:'Queued'},
  {id:'Science_Universe_3D_Interactive',name:'Science Universe 3D Interactive',repo:'Science_Universe_3D_Interactive',audit:'queued',auditLabel:'Queued'}
 ];
