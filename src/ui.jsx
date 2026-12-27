@@ -9,7 +9,7 @@ const ongoingAutomationApps=[
  {id:'bottle_world',name:'Bottle World',repo:'bottle_world',audit:'complete',auditLabel:'Audit complete',auditUrl:'https://github.com/arpitsaxena94/bottle_world/issues/9'},
  {id:'dimension_game',name:'Dimension Game',repo:'dimension_game',audit:'complete',auditLabel:'Audit complete',auditUrl:'https://github.com/arpitsaxena94/dimension_game/issues/2'},
  {id:'dream_machine',name:'Dream Machine',repo:'dream_machine',audit:'complete',auditLabel:'Audit complete',auditUrl:'https://github.com/arpitsaxena94/dream_machine/issues/2',qa:'verified'},
- {id:'Human_Brain_Universe_3D',name:'Human Brain Universe 3D',repo:'Human_Brain_Universe_3D',audit:'queued',auditLabel:'Queued'},
+ {id:'Human_Brain_Universe_3D',name:'Human Brain Universe 3D',repo:'Human_Brain_Universe_3D',audit:'complete',auditLabel:'Audit complete',auditUrl:'https://github.com/arpitsaxena94/Human_Brain_Universe_3D/issues/1'},
  {id:'impossible_world',name:'Impossible World',repo:'impossible_world',audit:'queued',auditLabel:'Queued'},
  {id:'infinity_lab',name:'Infinity Lab',repo:'infinity_lab',audit:'queued',auditLabel:'Queued'},
  {id:'lost_civilization',name:'Lost Civilization',repo:'lost_civilization',audit:'queued',auditLabel:'Queued'},
