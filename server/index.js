@@ -10,6 +10,7 @@ import { createLocalPool } from './local-db.js';
 import { fileURLToPath } from 'node:url';
 import { offlineSync } from './offline-sync.js';
 import { createServiceSyncHandler } from './service-sync.js';
+import { createVentureOneSyncHandler } from './venture-one-sync.js';
 
 const { Pool } = pg;
 const app = express();
@@ -86,6 +87,7 @@ await pool.query("create unique index if not exists project_tasks_external_sync_
 app.post('/api/service/v1/sync', createServiceSyncHandler({ pool, token: process.env.PROJECTHUB_API_KEY, ownerId: process.env.PROJECTHUB_SERVICE_OWNER_ID }));
 
 app.use('/api',auth);
+app.post('/api/integrations/venture-one/sync', createVentureOneSyncHandler({ pool, url: process.env.VENTURE_ONE_SYNC_URL, token: process.env.PROJECTHUB_TO_VENTURE_ONE_API_KEY }));
 await pool.query('alter table project_tasks add column if not exists start_date date');
 await pool.query(`create table if not exists task_dependencies (
  id uuid primary key default gen_random_uuid(),
