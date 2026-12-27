@@ -195,3 +195,30 @@
 
 /* Project page: embedded Bottle World visual plans */
 .project-visual-architecture{margin:18px 0}.visual-plan-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.visual-plan-card{min-width:0;padding:16px;border:1px solid var(--border,rgba(130,145,170,.22));border-radius:14px;background:var(--surface-soft,rgba(120,130,150,.045))}.visual-plan-heading{display:flex;gap:11px;align-items:flex-start;margin-bottom:14px}.visual-plan-heading>span{display:grid;place-items:center;flex:0 0 30px;height:30px;border-radius:9px;background:var(--accent-soft,rgba(90,130,230,.12));color:var(--accent,#668be8);font-weight:800;font-size:12px}.visual-plan-heading b,.visual-plan-heading small{display:block}.visual-plan-heading b{font-size:14px}.visual-plan-heading small{margin-top:3px;color:var(--muted);font-size:12px}.visual-flow{display:flex;flex-direction:column;align-items:stretch;gap:6px}.visual-node{padding:9px 11px;border:1px solid var(--border,rgba(130,145,170,.22));border-radius:9px;background:var(--surface,rgba(255,255,255,.55));text-align:center;font-size:12px;font-weight:650}.visual-flow>i{text-align:center;color:var(--muted);font-style:normal;font-size:14px;line-height:12px}.visual-node-accent{border-color:var(--accent,#668be8);background:var(--accent-soft,rgba(90,130,230,.1))}.visual-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.visual-plan-note{margin:10px 0 0;color:var(--muted);font-size:11px;line-height:1.45}@media(max-width:760px){.visual-plan-grid{grid-template-columns:1fr}.visual-plan-card{padding:13px}}
+
+/* Ongoing automation tracker for the nine-app delivery pipeline */
+.ongoing-automation-panel{margin-bottom:16px}
+.ongoing-automation-panel .panel-head h2{display:flex;align-items:center;gap:8px;margin:3px 0 5px}
+.ongoing-automation-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0}
+.ongoing-automation-stats>div{padding:13px 14px;border:1px solid #e7ebf2;border-radius:12px;background:#fafbfe}
+.ongoing-automation-stats b,.ongoing-automation-stats span{display:block}
+.ongoing-automation-stats b{font-size:23px;line-height:1.2;color:#26334b}
+.ongoing-automation-stats span{font-size:11px;color:#7d8799;margin-top:5px}
+.ongoing-automation-progress{margin:8px 0 17px}
+.ongoing-automation-progress-head{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;font-size:11px;color:#58657a}
+.ongoing-automation-list{border-top:1px solid #edf0f5}
+.ongoing-automation-row{display:grid;grid-template-columns:30px minmax(160px,1.4fr) auto repeat(3,minmax(85px,.7fr)) auto auto;align-items:center;gap:12px;padding:12px 2px;border-bottom:1px solid #edf0f5}
+.ongoing-automation-index{font-size:11px;font-weight:800;color:#9aa5b8}
+.ongoing-automation-app{min-width:0}
+.ongoing-automation-app b,.ongoing-automation-app small{display:block;overflow:hidden;text-overflow:ellipsis}
+.ongoing-automation-app b{font-size:12px;color:#344054}
+.ongoing-automation-app small,.ongoing-automation-stage small{font-size:10px;color:#929bad;margin-top:4px}
+.ongoing-automation-pill{font-size:10px;font-weight:700;padding:5px 8px;border-radius:7px;white-space:nowrap}
+.ongoing-automation-pill.done{color:#21845a;background:#eaf8f0}
+.ongoing-automation-pill.queued{color:#8b6a2c;background:#fff6df}
+.ongoing-automation-stage small,.ongoing-automation-stage b{display:block}
+.ongoing-automation-stage b{font-size:10px;color:#6c778a;margin-top:3px;font-weight:600}
+.ongoing-automation-link,.ongoing-automation-audit{display:inline-flex;align-items:center;gap:4px;font-size:10px;color:#5867c9;text-decoration:none;white-space:nowrap}
+.ongoing-automation-link:hover,.ongoing-automation-audit:hover{text-decoration:underline}
+@media(max-width:900px){.ongoing-automation-row{grid-template-columns:26px minmax(140px,1fr) auto auto;gap:9px}.ongoing-automation-stage{display:none}}
+@media(max-width:560px){.ongoing-automation-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.ongoing-automation-row{grid-template-columns:24px minmax(0,1fr) auto;gap:8px}.ongoing-automation-link,.ongoing-automation-audit{grid-row:2}.ongoing-automation-pill{justify-self:end}}
