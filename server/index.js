@@ -89,6 +89,10 @@ app.post('/api/service/v1/sync', createServiceSyncHandler({ pool, token: process
 app.use('/api',auth);
 app.post('/api/integrations/venture-one/sync', createVentureOneSyncHandler({ pool, url: process.env.VENTURE_ONE_SYNC_URL, token: process.env.PROJECTHUB_TO_VENTURE_ONE_API_KEY }));
 await pool.query('alter table project_tasks add column if not exists start_date date');
+await pool.query('alter table project_tasks add column if not exists manual_verified boolean not null default false');
+await pool.query('alter table project_tasks add column if not exists manual_verified_at timestamptz');
+await pool.query('alter table project_tasks add column if not exists manual_verified_by text');
+await pool.query("alter table project_tasks add column if not exists test_status text not null default 'pending'");
 await pool.query(`create table if not exists task_dependencies (
  id uuid primary key default gen_random_uuid(),
  project_id uuid not null references projects(id) on delete cascade,
@@ -402,8 +406,10 @@ app.put('/api/tasks/:id',asyncRoute(async(req,res)=>{
  const priority=clean(b.priority)||'medium', status=clean(b.status)||'todo';
  if(!['low','medium','high','critical'].includes(priority))return res.status(400).json({error:'Invalid task priority'});
  if(!['todo','in_progress','review','done','cancelled'].includes(status))return res.status(400).json({error:'Invalid task status'});
- const q=await pool.query(`update project_tasks t set title=$1,description=$2,priority=$3,status=$4,start_date=$5,due_date=$6,updated_at=now() from projects p where t.project_id=p.id and t.id=$7 and (p.owner_id=$8 or exists(select 1 from project_members pm where pm.project_id=p.id and pm.user_id=$8 and pm.status='active' and pm.role in ('admin','member'))) returning t.*`,
- [clean(b.title),clean(b.description)||'',priority,status,b.start_date||null,b.due_date||null,req.params.id,req.userId]);
+ if(b.manual_verified!=null&&typeof b.manual_verified!=='boolean')return res.status(400).json({error:'manual_verified must be a boolean'});
+ const manualVerified=b.manual_verified===true;
+ const q=await pool.query(`update project_tasks t set title=$1,description=$2,priority=$3,status=$4,start_date=$5,due_date=$6,manual_verified=$7,manual_verified_at=case when $7 then coalesce(t.manual_verified_at,now()) else null end,manual_verified_by=case when $7 then $9 else null end,test_status=case when $7 then 'skipped' when t.test_status='skipped' then 'pending' else t.test_status end,updated_at=now() from projects p where t.project_id=p.id and t.id=$8 and (p.owner_id=$9 or exists(select 1 from project_members pm where pm.project_id=p.id and pm.user_id=$9 and pm.status='active' and pm.role in ('admin','member'))) returning t.*`,
+ [clean(b.title),clean(b.description)||'',priority,status,b.start_date||null,b.due_date||null,manualVerified,req.params.id,req.userId]);
  if(!q.rowCount)return res.status(404).json({error:'Task not found'});
  await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,$4,$5,$6)`,[q.rows[0].project_id,req.userId,'Updated task','task',q.rows[0].id,JSON.stringify({title:q.rows[0].title,status:q.rows[0].status})]);
  res.json({item:q.rows[0]});

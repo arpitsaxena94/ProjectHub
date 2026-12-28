@@ -246,3 +246,42 @@
 .ongoing-automation-row{grid-template-columns:24px minmax(135px,1fr) minmax(440px,3fr) auto auto}
 @media(max-width:1100px){.ongoing-pipeline-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.ongoing-app-pipeline{grid-template-columns:repeat(3,minmax(80px,1fr))}.ongoing-automation-row{grid-template-columns:24px minmax(130px,1fr) minmax(260px,2fr) auto auto}}
 @media(max-width:760px){.ongoing-automation-row{grid-template-columns:24px minmax(0,1fr) auto}.ongoing-app-pipeline{grid-column:2/-1;grid-template-columns:repeat(3,minmax(0,1fr))}.ongoing-automation-link,.ongoing-automation-audit{grid-row:auto;grid-column:2/-1}.ongoing-pipeline-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* Task-level manual verification and test-skip state */
+.manual-verify-option{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid var(--border,#dbe2ea);border-radius:12px;background:var(--surface-soft,#f8fafc);cursor:pointer}.manual-verify-option input{width:17px;height:17px;flex:0 0 auto;margin:2px 0 0;accent-color:var(--primary,#635bff)}.manual-verify-option span{display:grid;gap:4px}.manual-verify-option b{font-size:13px}.manual-verify-option small,.manual-verify-notice{font-size:12px;color:var(--muted,#64748b);line-height:1.45}.manual-verify-notice{margin:0;padding:8px 10px;border-radius:8px;background:var(--surface-soft,#f8fafc)}.manual-verified-badge{display:inline-flex;width:max-content;max-width:100%;padding:4px 7px;border-radius:6px;background:#e9f8ef;color:#187344;font-size:11px;font-weight:650}.manual-verified-inline{display:block;color:#187344!important;font-weight:600}
+
+/* Implementation Logic playbook */
+.implementation-intro>p{color:var(--muted,#64748b);line-height:1.65;max-width:900px}
+.implementation-flow-panel{overflow:hidden}
+.implementation-flow-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}
+.implementation-flow-head h2{margin:0 0 5px;font-size:18px}
+.implementation-flow{display:flex;flex-direction:column;align-items:center;gap:0}
+.implementation-node{width:min(100%,330px);padding:13px 16px;border:1px solid #dce3ef;border-radius:12px;background:#f8faff;display:flex;flex-direction:column;gap:5px;text-align:center}
+.implementation-node small,.implementation-node>small{font-size:9px;letter-spacing:1px;font-weight:800;color:#71809a}
+.implementation-node b{font-size:13px;color:#172033}
+.implementation-node span{font-size:11px;line-height:1.5;color:#68758a}
+.implementation-node.start{background:#eef2ff;border-color:#b9c5ff}
+.implementation-node.success{background:#effaf5;border-color:#a9dfc5}
+.implementation-node.outcome{background:#f1fbf6;border:1px solid #72c69c}
+.implementation-node.decision{background:#fff8e9;border-color:#f0d28b}
+.implementation-arrow{height:27px;display:flex;align-items:center;justify-content:center}
+.implementation-arrow span{height:19px;width:1px;background:#9ba9bd;position:relative}
+.implementation-arrow span:after{content:"";position:absolute;bottom:0;left:-4px;width:7px;height:7px;border-right:1.5px solid #8190a6;border-bottom:1.5px solid #8190a6;transform:rotate(45deg)}
+.implementation-branches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;width:100%;margin-top:12px}
+.implementation-branch{min-width:0;display:flex;flex-direction:column;align-items:center;padding:15px 12px;border:1px solid #e1e7f0;border-radius:14px;background:#fbfcff}
+.implementation-branch>label{font-size:10px;font-weight:900;letter-spacing:1.2px;padding:5px 12px;border-radius:20px}
+.implementation-branch.yes>label{color:#18794e;background:#e4f6ed}
+.implementation-branch.no>label{color:#9a5b08;background:#fff1d8}
+.implementation-branch .implementation-node{width:100%;max-width:330px}
+.implementation-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%;margin-top:14px}
+.implementation-split>div{display:flex;flex-direction:column;align-items:center;min-width:0}
+.implementation-split>div>small{font-size:9px;font-weight:800;color:#71809a}
+.implementation-split .implementation-node{padding:10px 7px}
+.implementation-guardrail{display:flex;align-items:flex-start;gap:12px;margin-top:22px;padding:15px;border-radius:12px;background:#f0f5ff;color:#34466a}
+.implementation-guardrail>svg{flex:none;margin-top:2px}
+.implementation-guardrail b{font-size:13px}
+.implementation-guardrail p{font-size:12px;line-height:1.6;margin:5px 0 0;color:#53627b}
+.implementation-rules ul{margin:0;padding-left:20px;color:#53627b;font-size:13px;line-height:1.9}
+.implementation-rules code,.implementation-guardrail code{background:#eef1f6;padding:2px 5px;border-radius:5px;color:#34415a}
+@media(max-width:760px){.implementation-flow-head{align-items:flex-start;flex-direction:column}.implementation-branches{grid-template-columns:1fr;gap:14px}.implementation-branch{padding:14px 10px}.implementation-split{gap:8px}.implementation-node{padding:12px 10px}.implementation-node b{font-size:12px}.implementation-node span{font-size:10px}}
