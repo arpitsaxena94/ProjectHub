@@ -89,6 +89,21 @@ app.post('/api/service/v1/sync', createServiceSyncHandler({ pool, token: process
 app.use('/api',auth);
 app.post('/api/integrations/venture-one/sync', createVentureOneSyncHandler({ pool, url: process.env.VENTURE_ONE_SYNC_URL, token: process.env.PROJECTHUB_TO_VENTURE_ONE_API_KEY }));
 await pool.query('alter table project_tasks add column if not exists start_date date');
+await pool.query(`create table if not exists daily_reports (
+ id uuid primary key default gen_random_uuid(),
+ owner_id text not null,
+ report_date date not null,
+ title text not null,
+ summary text not null default '',
+ accomplishments text not null default '',
+ blockers text not null default '',
+ next_steps text not null default '',
+ created_at timestamptz not null default now(),
+ updated_at timestamptz not null default now(),
+ unique(owner_id,report_date)
+)`);
+await pool.query('create index if not exists daily_reports_owner_date_idx on daily_reports(owner_id,report_date desc)');
+
 await pool.query('alter table project_tasks add column if not exists manual_verified boolean not null default false');
 await pool.query('alter table project_tasks add column if not exists manual_verified_at timestamptz');
 await pool.query('alter table project_tasks add column if not exists manual_verified_by text');
@@ -316,6 +331,26 @@ app.get('/api/github/readme',asyncRoute(async(req,res)=>{const repo=clean(req.qu
 app.get('/api/github/activity',asyncRoute(async(req,res)=>{const repo=clean(req.query.repo);const parts=repo?repo.split('/'):[];if(parts.length!==2||!parts.every(part=>/^[A-Za-z0-9_.-]+$/.test(part)))return res.status(400).json({error:'Choose a valid repository.'});const owned=await pool.query('select id from projects where owner_id=$1 and github_repo_full_name=$2 limit 1',[req.userId,repo]);if(!owned.rowCount)return res.status(404).json({error:'Repository not found in your ProjectHub workspace.'});const connection=await pool.query('select token_encrypted from github_connections where user_id=$1',[req.userId]);if(!connection.rowCount)return res.status(400).json({error:'Connect your GitHub account first.'});const token=decryptGithubToken(connection.rows[0].token_encrypted);const endpoints=['commit_activity','code_frequency','participation'];const results=await Promise.all(endpoints.map(async key=>{try{return [key,await githubRequest('https://api.github.com/repos/'+repo+'/stats/'+key,token)];}catch(e){if(e.status===202)return [key,null];throw e;}}));const data=Object.fromEntries(results);const commits=Array.isArray(data.commit_activity)?data.commit_activity.map(w=>({week:w.week,total:w.total||0,days:Array.isArray(w.days)?w.days.reduce((a,b)=>a+Number(b||0),0):0})).slice(-26):[];const code=Array.isArray(data.code_frequency)?data.code_frequency.slice(-26).map(w=>({week:w[0],additions:Number(w[1]||0),deletions:Math.abs(Number(w[2]||0))})):[];const participation=data.participation&&typeof data.participation==='object'?{owner:Array.isArray(data.participation.owner)?data.participation.owner.slice(-26):[],all:Array.isArray(data.participation.all)?data.participation.all.slice(-26):[]}:null;res.json({repository:repo,commits,code,participation,ready:Boolean(commits.length||code.length||participation),message:commits.length||code.length||participation?null:'GitHub is preparing repository statistics. Refresh in a little while.'});}));
 app.get('/api/github/branches',asyncRoute(async(req,res)=>{const repo=clean(req.query.repo);if(!repo||! /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo))return res.status(400).json({error:'Choose a valid repository.'});const owned=await pool.query('select github_default_branch from projects where owner_id=$1 and github_repo_full_name=$2 limit 1',[req.userId,repo]);if(!owned.rowCount)return res.status(404).json({error:'Repository not found in your ProjectHub workspace.'});const connection=await pool.query('select token_encrypted from github_connections where user_id=$1',[req.userId]);if(!connection.rowCount)return res.status(400).json({error:'Connect your GitHub account first.'});const branches=await githubRequest('https://api.github.com/repos/'+repo+'/branches?per_page=100',decryptGithubToken(connection.rows[0].token_encrypted));if(!Array.isArray(branches))return res.status(502).json({error:'Unexpected GitHub branches response.'});res.json({repository:repo,items:branches.map(b=>({name:b.name,protected:Boolean(b.protected),is_default:b.name===(owned.rows[0].github_default_branch||'main'),sha:b.commit?.sha||null,url:b.commit?.url||null}))});}));
 app.delete('/api/github/disconnect',asyncRoute(async(req,res)=>{await pool.query('delete from github_connections where user_id=$1',[req.userId]);res.json({disconnected:true,projectsKept:true});}));
+app.get('/api/daily-reports',asyncRoute(async(req,res)=>{
+ const q=await pool.query(`select id,owner_id,report_date,title,summary,accomplishments,blockers,next_steps,created_at,updated_at from daily_reports where owner_id=$1 order by report_date desc,updated_at desc`,[req.userId]);
+ res.json({items:q.rows});
+}));
+app.post('/api/daily-reports',asyncRoute(async(req,res)=>{
+ const b=req.body||{},date=clean(b.report_date),title=clean(b.title);
+ if(!date||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))return res.status(400).json({error:'A valid report date is required.'});
+ if(!title)return res.status(400).json({error:'Report title is required.'});
+ for(const key of ['summary','accomplishments','blockers','next_steps'])if(String(b[key]||'').length>12000)return res.status(400).json({error:'Each report section must be 12,000 characters or fewer.'});
+ const q=await pool.query(`insert into daily_reports(owner_id,report_date,title,summary,accomplishments,blockers,next_steps) values($1,$2,$3,$4,$5,$6,$7)
+ on conflict(owner_id,report_date) do update set title=excluded.title,summary=excluded.summary,accomplishments=excluded.accomplishments,blockers=excluded.blockers,next_steps=excluded.next_steps,updated_at=now()
+ returning id,owner_id,report_date,title,summary,accomplishments,blockers,next_steps,created_at,updated_at`,
+ [req.userId,date,title,String(b.summary||''),String(b.accomplishments||''),String(b.blockers||''),String(b.next_steps||'')]);
+ res.status(201).json({item:q.rows[0]});
+}));
+app.delete('/api/daily-reports/:id',asyncRoute(async(req,res)=>{
+ const q=await pool.query('delete from daily_reports where id=$1 and owner_id=$2 returning id',[req.params.id,req.userId]);
+ if(!q.rowCount)return res.status(404).json({error:'Daily report not found.'});
+ res.json({deleted:true});
+}));
 app.get('/api/projects',asyncRoute(async(req,res)=>{
  const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,github_repo_full_name,github_url,github_default_branch,github_visibility,github_archived,live_url,staging_url,apk_url,icon_url,current_version,version_code,staging_status,testing_status,production_status,test_passed,test_failed,build_count,failed_build_count,release_count,created_at,updated_at from projects where owner_id=$1 or id in (select project_id from project_members where user_id=$1 and status='active') order by updated_at desc nulls last,created_at desc`,[req.userId]);
  res.json({items:q.rows});
