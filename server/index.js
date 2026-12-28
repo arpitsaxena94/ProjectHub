@@ -88,6 +88,16 @@ app.post('/api/service/v1/sync', createServiceSyncHandler({ pool, token: process
 
 app.use('/api',auth);
 app.post('/api/integrations/venture-one/sync', createVentureOneSyncHandler({ pool, url: process.env.VENTURE_ONE_SYNC_URL, token: process.env.PROJECTHUB_TO_VENTURE_ONE_API_KEY }));
+await pool.query(`create table if not exists project_budget_transactions (
+ id uuid primary key default gen_random_uuid(),
+ project_id uuid not null references projects(id) on delete cascade,
+ actor_id text not null,
+ transaction_type text not null check (transaction_type in ('allocation_increase','allocation_decrease','expense')),
+ amount numeric(14,2) not null check (amount > 0),
+ note text not null default '',
+ created_at timestamptz not null default now()
+)`);
+await pool.query('create index if not exists project_budget_transactions_project_created_idx on project_budget_transactions(project_id,created_at desc)');
 await pool.query('alter table project_tasks add column if not exists start_date date');
 await pool.query('alter table projects add column if not exists staging_manual_verified boolean not null default false');
 await pool.query('alter table projects add column if not exists staging_manual_verified_at timestamptz');
@@ -356,6 +366,31 @@ app.delete('/api/daily-reports/:id',asyncRoute(async(req,res)=>{
  const q=await pool.query('delete from daily_reports where id=$1 and owner_id=$2 returning id',[req.params.id,req.userId]);
  if(!q.rowCount)return res.status(404).json({error:'Daily report not found.'});
  res.json({deleted:true});
+}));
+app.get('/api/budgets',asyncRoute(async(req,res)=>{
+ const q=await pool.query(`select p.id as project_id,p.name as project_name,
+ coalesce(sum(case when t.transaction_type='allocation_increase' then t.amount when t.transaction_type='allocation_decrease' then -t.amount else 0 end),0)::numeric as allocated,
+ coalesce(sum(case when t.transaction_type='expense' then t.amount else 0 end),0)::numeric as spent,
+ (coalesce(sum(case when t.transaction_type='allocation_increase' then t.amount when t.transaction_type='allocation_decrease' then -t.amount when t.transaction_type='expense' then -t.amount else 0 end),0))::numeric as remaining
+ from projects p left join project_budget_transactions t on t.project_id=p.id
+ where p.owner_id=$1 or p.id in (select project_id from project_members where user_id=$1 and status='active')
+ group by p.id,p.name order by p.name`,[req.userId]);
+ res.json({items:q.rows});
+}));
+app.post('/api/budgets/:projectId/transactions',asyncRoute(async(req,res)=>{
+ const type=clean(req.body?.type),amount=Number(req.body?.amount),note=String(req.body?.note||'').trim().slice(0,500);
+ if(!['allocation_increase','allocation_decrease','expense'].includes(type))return res.status(400).json({error:'Choose a valid budget action.'});
+ if(!Number.isFinite(amount)||amount<=0||amount>1000000000000)return res.status(400).json({error:'Enter a valid positive amount.'});
+ const role=await projectRole(req.params.projectId,req.userId);
+ if(!role)return res.status(404).json({error:'Project not found.'});
+ if(!['owner','admin','member'].includes(role))return res.status(403).json({error:'Viewer role cannot change budgets.'});
+ if(type==='allocation_decrease'){
+  const current=await pool.query(`select coalesce(sum(case when transaction_type='allocation_increase' then amount when transaction_type='allocation_decrease' then -amount else 0 end),0)::numeric as allocated from project_budget_transactions where project_id=$1`,[req.params.projectId]);
+  if(Number(current.rows[0]?.allocated||0)<amount)return res.status(400).json({error:'Budget reduction cannot exceed the current allocation.'});
+ }
+ const q=await pool.query(`insert into project_budget_transactions(project_id,actor_id,transaction_type,amount,note) values($1,$2,$3,$4,$5) returning id,project_id,actor_id,transaction_type,amount,note,created_at`,[req.params.projectId,req.userId,type,amount,note]);
+ await pool.query(`insert into project_activity(project_id,actor_id,action,entity_type,entity_id,details) values($1,$2,$3,'budget',$4,$5)`,[req.params.projectId,req.userId,type==='allocation_increase'?'Increased project budget':type==='allocation_decrease'?'Reduced project budget':'Recorded project expense',q.rows[0].id,JSON.stringify({amount,note})]);
+ res.status(201).json({item:q.rows[0]});
 }));
 app.get('/api/projects',asyncRoute(async(req,res)=>{
  const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,github_repo_full_name,github_url,github_default_branch,github_visibility,github_archived,live_url,staging_url,apk_url,icon_url,current_version,version_code,staging_status,staging_manual_verified,staging_manual_verified_at,production_status,production_manual_verified,production_manual_verified_at,testing_status,test_passed,test_failed,build_count,failed_build_count,release_count,created_at,updated_at from projects where owner_id=$1 or id in (select project_id from project_members where user_id=$1 and status='active') order by updated_at desc nulls last,created_at desc`,[req.userId]);
