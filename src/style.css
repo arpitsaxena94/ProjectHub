@@ -351,3 +351,16 @@
 .budget-spend{background:#fff0ed;color:#b43d2d}
 .budget-error{color:#b43d2d;font-size:13px}
 @media(max-width:700px){.budget-summary{grid-template-columns:1fr 1fr}.budget-summary>div:last-child{grid-column:1/-1}.budget-row{align-items:flex-start;flex-direction:column}.budget-actions{width:100%}.budget-actions input{flex:1}}
+
+/* Customizable home dashboard widgets */
+.widget-manager{margin-bottom:18px}
+.widget-manager .panel-head{margin-bottom:0}
+.widget-manager .panel-head h2{display:flex;align-items:center;gap:8px}
+.widget-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:9px;margin-top:17px;padding-top:15px;border-top:1px solid #edf0f5}
+.widget-picker-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 11px;border:1px solid #e9edf4;border-radius:9px;background:#fbfcfe;font-size:11px;font-weight:650;color:#46536a}
+.widget-picker-row button{display:inline-flex;align-items:center;gap:5px;border:1px solid transparent;border-radius:7px;padding:6px 9px;font-size:10px;font-weight:700;white-space:nowrap}
+.widget-add{background:#edf8f2;color:#20865d;border-color:#d9f0e4!important}
+.widget-remove{background:#fff1ef;color:#c35b50;border-color:#f7dfdc!important}
+.dashboard-lower-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:15px;align-items:stretch}
+.dashboard-lower-grid>.panel{height:100%;margin:0;min-width:0}
+@media(max-width:720px){.widget-picker{grid-template-columns:1fr}.dashboard-lower-grid{grid-template-columns:1fr}}
