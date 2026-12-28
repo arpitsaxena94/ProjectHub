@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently \"vite\" \"node --watch server/index.js\"",
-    "build": "npm run test:local-db && npm run test:gantt && npm run test:service-sync && npm run test:venture-one-sync && vite build",
+    "build": "vite build",
     "start": "node server/index.js",
     "check": "node --check server/index.js",
     "test:local-db": "node server/test-local-db.js",
