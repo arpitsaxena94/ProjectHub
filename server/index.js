@@ -89,6 +89,12 @@ app.post('/api/service/v1/sync', createServiceSyncHandler({ pool, token: process
 app.use('/api',auth);
 app.post('/api/integrations/venture-one/sync', createVentureOneSyncHandler({ pool, url: process.env.VENTURE_ONE_SYNC_URL, token: process.env.PROJECTHUB_TO_VENTURE_ONE_API_KEY }));
 await pool.query('alter table project_tasks add column if not exists start_date date');
+await pool.query('alter table projects add column if not exists staging_manual_verified boolean not null default false');
+await pool.query('alter table projects add column if not exists staging_manual_verified_at timestamptz');
+await pool.query('alter table projects add column if not exists staging_manual_verified_by text');
+await pool.query('alter table projects add column if not exists production_manual_verified boolean not null default false');
+await pool.query('alter table projects add column if not exists production_manual_verified_at timestamptz');
+await pool.query('alter table projects add column if not exists production_manual_verified_by text');
 await pool.query(`create table if not exists daily_reports (
  id uuid primary key default gen_random_uuid(),
  owner_id text not null,
@@ -352,7 +358,7 @@ app.delete('/api/daily-reports/:id',asyncRoute(async(req,res)=>{
  res.json({deleted:true});
 }));
 app.get('/api/projects',asyncRoute(async(req,res)=>{
- const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,github_repo_full_name,github_url,github_default_branch,github_visibility,github_archived,live_url,staging_url,apk_url,icon_url,current_version,version_code,staging_status,testing_status,production_status,test_passed,test_failed,build_count,failed_build_count,release_count,created_at,updated_at from projects where owner_id=$1 or id in (select project_id from project_members where user_id=$1 and status='active') order by updated_at desc nulls last,created_at desc`,[req.userId]);
+ const q=await pool.query(`select id,owner_id,name,description,category,status,health,priority,progress,start_date,due_date,github_repo_full_name,github_url,github_default_branch,github_visibility,github_archived,live_url,staging_url,apk_url,icon_url,current_version,version_code,staging_status,staging_manual_verified,staging_manual_verified_at,production_status,production_manual_verified,production_manual_verified_at,testing_status,test_passed,test_failed,build_count,failed_build_count,release_count,created_at,updated_at from projects where owner_id=$1 or id in (select project_id from project_members where user_id=$1 and status='active') order by updated_at desc nulls last,created_at desc`,[req.userId]);
  res.json({items:q.rows});
 }));
 app.post('/api/projects',asyncRoute(async(req,res)=>{
