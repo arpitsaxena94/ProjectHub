@@ -325,7 +325,7 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
  const errors={};
  if(links.linear){try{
   const token=decryptGithubToken(links.linear.token_encrypted);
-  const response=await fetch('https://api.linear.app/graphql',{method:'POST',headers:{Authorization:token,'Content-Type':'application/json'},body:JSON.stringify({query:'query { viewer { name } issues(first: 250) { nodes { identifier title url updatedAt state { name type } project { name } } } }'})});
+  const response=await fetch('https://api.linear.app/graphql',{method:'POST',headers:{Authorization:token,'Content-Type':'application/json'},body:JSON.stringify({query:'query { viewer { name } issues(first: 250) { nodes { identifier title url updatedAt priority estimate assignee { name } team { name } state { name type } project { name } } pageInfo { hasNextPage } } }'})});
   const data=await response.json().catch(()=>({}));if(!response.ok||(data.errors&&data.errors.length))throw new Error('Linear API request failed.');
   const allRows=data.data.issues.nodes||[];
   const normalizeProjectName=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').replace(/\bcivilisation\b/g,'civilization').replace(/\bkundali maker\b/g,'kundli maker').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
@@ -334,9 +334,12 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
   const open=rows.filter(x=>!['completed','cancelled','canceled'].includes(String(x.state?.type||'').toLowerCase()));
   const completed=rows.filter(x=>String(x.state?.type||'').toLowerCase()==='completed');
   const cancelled=rows.filter(x=>['cancelled','canceled'].includes(String(x.state?.type||'').toLowerCase()));
-  const statusCounts=Object.entries(rows.reduce((a,x)=>{const key=x.state?.name||'Unassigned';a[key]=(a[key]||0)+1;return a;},{})).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count);
-  const recentIssues=[...rows].sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||''))).slice(0,8).map(x=>({identifier:x.identifier,title:x.title,url:x.url||null,state:x.state?.name||'Unassigned',updatedAt:x.updatedAt||null}));
-  providers.linear={connected:true,account:data.data.viewer?.name||'Linear',totalIssues:rows.length,openIssues:open.length,completedIssues:completed.length,cancelledIssues:cancelled.length,updatedIssues:points.reduce((a,x)=>a+x.value,0),statusCounts,recentIssues,points,projectMatched:!selectedProject||rows.length>0};
+  const countBy=(items,getName)=>Object.entries(items.reduce((acc,item)=>{const key=getName(item)||'Unassigned';acc[key]=(acc[key]||0)+1;return acc;},{})).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count);
+  const statusCounts=countBy(rows,x=>x.state?.name);
+  const priorityCounts=countBy(rows,x=>({0:'No priority',1:'Urgent',2:'High',3:'Normal',4:'Low'}[Number(x.priority)]||'No priority'));
+  const teamCounts=countBy(rows,x=>x.team?.name);
+  const recentIssues=[...rows].sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||''))).slice(0,12).map(x=>({identifier:x.identifier,title:x.title,url:x.url||null,state:x.state?.name||'Unassigned',updatedAt:x.updatedAt||null,priority:{0:'No priority',1:'Urgent',2:'High',3:'Normal',4:'Low'}[Number(x.priority)]||'No priority',assignee:x.assignee?.name||'Unassigned',team:x.team?.name||'—',estimate:Number(x.estimate||0)}));
+  providers.linear={connected:true,account:data.data.viewer?.name||'Linear',totalIssues:rows.length,openIssues:open.length,completedIssues:completed.length,cancelledIssues:cancelled.length,updatedIssues:points.reduce((a,x)=>a+x.value,0),statusCounts,priorityCounts,teamCounts,recentIssues,points,hasMoreIssues:Boolean(data.data.issues.pageInfo?.hasNextPage),projectMatched:!selectedProject||rows.length>0};
   await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'linear']);
  }catch(e){errors.linear=e.message;}}
  if(links.posthog){try{
