@@ -354,7 +354,7 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
     const [totals,daily,topEvents]=await Promise.all([
      queryPostHog('ProjectHub 14-day product analytics',"SELECT count() AS events, uniq(distinct_id) AS active_users, countIf(event = '$pageview') AS pageviews, countIf(event = '$exception') AS exceptions FROM events WHERE timestamp >= now() - INTERVAL 14 DAY"),
      queryPostHog('ProjectHub daily event trend',"SELECT toDate(timestamp) AS day, count() AS events FROM events WHERE timestamp >= now() - INTERVAL 14 DAY GROUP BY day ORDER BY day"),
-     queryPostHog('ProjectHub top events',"SELECT event, count() AS total FROM events WHERE timestamp >= now() - INTERVAL 14 DAY GROUP BY event ORDER BY total DESC LIMIT 5")
+     queryPostHog('ProjectHub top events',"SELECT event, count() AS total FROM events WHERE timestamp >= now() - INTERVAL 14 DAY GROUP BY event ORDER BY total DESC LIMIT 10")
     ]);
     const t=totals[0]||[];
     metricRows.push({projectId:project.id,projectName:project.name,events:Number(t[0]||0),activeUsers:Number(t[1]||0),pageviews:Number(t[2]||0),exceptions:Number(t[3]||0),daily:daily.map(x=>({day:String(x[0]||'').slice(0,10),value:Number(x[1]||0)})),topEvents:topEvents.map(x=>({name:String(x[0]||'Unknown'),count:Number(x[1]||0)}))});
