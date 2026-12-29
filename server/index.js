@@ -398,9 +398,9 @@ app.put('/api/integrations/tumblr/blogs/:blogIdentifier/project',asyncRoute(asyn
  res.json({mapped:true,project_id:projectId});
 }));
 app.get('/api/integrations/tumblr/posts',asyncRoute(async(req,res)=>{
- const blog=clean(req.query.blog);
+ const blog=clean(req.query.blog),offset=Math.max(0,Math.min(100000,Number.parseInt(req.query.offset||'0',10)||0));
  if(!blog||!/^[A-Za-z0-9.-]+$/.test(blog))return res.status(400).json({error:'Choose a valid Tumblr blog.'});
- const credentials=await tumblrCredentials(req.userId),data=await tumblrApi(credentials.token,credentials.secret,'/blog/'+encodeURIComponent(blog)+'/posts?limit=20');
+ const credentials=await tumblrCredentials(req.userId),data=await tumblrApi(credentials.token,credentials.secret,'/blog/'+encodeURIComponent(blog)+'/posts?limit=20&offset='+offset);
  const rows=(data.posts||[]).map(p=>({id:p.id,id_string:p.id_string||String(p.id),type:p.type,state:p.state||'published',date:p.date||null,timestamp:p.timestamp||null,post_url:p.post_url||null,summary:p.summary||p.trail?.[0]?.content?.[0]?.text||p.caption||'',note_count:Number(p.note_count||0),tags:p.tags||[]}));
  const info=await tumblrApi(credentials.token,credentials.secret,'/blog/'+encodeURIComponent(blog)+'/info');
  res.json({posts:rows,total_posts:Number(info.blog?.posts||data.total_posts||0),followers:Number(info.blog?.followers||0),blog_title:info.blog?.title||blog,url:info.blog?.url||null});
