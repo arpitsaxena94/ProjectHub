@@ -410,7 +410,7 @@ app.get('/api/daily-reports',asyncRoute(async(req,res)=>{
 }));
 app.post('/api/daily-reports',asyncRoute(async(req,res)=>{
  const b=req.body||{},date=clean(b.report_date),title=clean(b.title);
- if(!date||!/^\\d{4}-\\d{2}-\\d{2}$/.test(date))return res.status(400).json({error:'A valid report date is required.'});
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date))||new Date(date+'T00:00:00.000Z').toISOString().slice(0,10)!==date)return res.status(400).json({error:'A valid report date is required.'});
  if(!title)return res.status(400).json({error:'Report title is required.'});
  for(const key of ['summary','accomplishments','blockers','next_steps'])if(String(b[key]||'').length>12000)return res.status(400).json({error:'Each report section must be 12,000 characters or fewer.'});
  const q=await pool.query(`insert into daily_reports(owner_id,report_date,title,summary,accomplishments,blockers,next_steps) values($1,$2,$3,$4,$5,$6,$7)
