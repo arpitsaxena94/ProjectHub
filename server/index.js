@@ -318,11 +318,15 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
   selectedProject=project.rows[0];
  }
  const q=await pool.query('select provider,token_encrypted,base_url from external_integrations where user_id=$1 and provider=any($2::varchar[])',[req.userId,['linear','stripe','posthog']]);
+ const githubConnection=await pool.query('select token_encrypted,github_login from github_connections where user_id=$1',[req.userId]);
+ const projectRepo=selectedProject?await pool.query('select github_repo_full_name,github_default_branch from projects where id=$1 and owner_id=$2',[selectedProject.id,req.userId]):null;
  const links={};for(const row of q.rows)links[row.provider]=row;
  const days=[];for(let i=13;i>=0;i--){const d=new Date();d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()-i);days.push(d.toISOString().slice(0,10));}
  const empty=()=>days.map(day=>({day,value:0})),dayMap={};days.forEach((day,i)=>dayMap[day]=i);
  const providers={linear:{connected:!!links.linear,openIssues:0,completedIssues:0,updatedIssues:0,points:empty()},stripe:{connected:!!links.stripe,points:empty()},posthog:{connected:!!links.posthog,projectMatched:false,projects:[],points:empty()}};
  const errors={};
+ providers.github={connected:!!githubConnection.rowCount,repository:projectRepo?.rows?.[0]?.github_repo_full_name||null,branch:projectRepo?.rows?.[0]?.github_default_branch||'main',commitCount:0,recentCommits:[]};
+ if(githubConnection.rowCount&&selectedProject&&providers.github.repository){try{const token=decryptGithubToken(githubConnection.rows[0].token_encrypted);const commits=await githubRequest('https://api.github.com/repos/'+providers.github.repository+'/commits?per_page=8',token);if(!Array.isArray(commits))throw new Error('GitHub commits response was not a list.');providers.github={...providers.github,login:githubConnection.rows[0].github_login,commitCount:commits.length,recentCommits:commits.map(c=>({sha:c.sha,message:String(c.commit?.message||'').split('\\n')[0],author:c.commit?.author?.name||c.author?.login||'Unknown',date:c.commit?.author?.date||c.commit?.committer?.date||null,url:c.html_url}))};}catch(e){errors.github=e.message;}}
  if(links.linear){try{
   const token=decryptGithubToken(links.linear.token_encrypted);
   const response=await fetch('https://api.linear.app/graphql',{method:'POST',headers:{Authorization:token,'Content-Type':'application/json'},body:JSON.stringify({query:'query { viewer { name } issues(first: 250) { nodes { identifier title url updatedAt state { name type } project { name } } } }'})});
