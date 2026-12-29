@@ -349,6 +349,18 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
   providers.posthog={connected:true,projects:matches.map(x=>({id:x.id,name:x.name})),projectMatched:!selectedProject||matches.length>0,projectCount:matches.length};
   await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'posthog']);
  }catch(e){errors.posthog=e.message;}}
+ if(links.stripe){try{
+  const token=decryptGithubToken(links.stripe.token_encrypted);
+  const response=await fetch('https://api.stripe.com/v1/payment_intents?limit=100',{headers:{Authorization:'Bearer '+token,Accept:'application/json'}});
+  const payload=await response.json().catch(()=>({}));if(!response.ok)throw new Error(payload.error?.message||'Stripe payment lookup failed.');
+  const allRows=Array.isArray(payload.data)?payload.data:[];
+  const matches=selectedProject?allRows.filter(x=>String(x.metadata?.project_id||'')===String(selectedProject.id)||String(x.metadata?.project_name||'').trim().toLowerCase()===String(selectedProject.name||'').trim().toLowerCase()):allRows.filter(x=>Boolean(x.metadata?.project_id||x.metadata?.project_name));
+  const paid=matches.filter(x=>x.status==='succeeded');
+  const total=paid.reduce((sum,x)=>sum+Number(x.amount_received||x.amount||0),0);
+  const currencies=[...new Set(paid.map(x=>String(x.currency||'').toUpperCase()).filter(Boolean))];
+  providers.stripe={connected:true,projectMatched:!selectedProject||matches.length>0,paymentCount:matches.length,successfulPayments:paid.length,totalAmountMinor:total,currency:currencies.length===1?currencies[0]:null,currencies,scope:selectedProject?'selected-project':'tagged-projects'};
+  await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'stripe']);
+ }catch(e){errors.stripe=e.message;}}
  for(const provider of Object.keys(errors))providers[provider].error=errors[provider];
  res.json({rangeDays:14,days,project:selectedProject,providers,checkedAt:new Date().toISOString()});
 }));
