@@ -372,9 +372,11 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
   const allRows=Array.isArray(payload.data)?payload.data:[];
   const matches=selectedProject?allRows.filter(x=>String(x.metadata?.project_id||'')===String(selectedProject.id)||String(x.metadata?.project_name||'').trim().toLowerCase()===String(selectedProject.name||'').trim().toLowerCase()):allRows.filter(x=>Boolean(x.metadata?.project_id||x.metadata?.project_name));
   const paid=matches.filter(x=>x.status==='succeeded');
-  const total=paid.reduce((sum,x)=>sum+Number(x.amount_received||x.amount||0),0);
-  const currencies=[...new Set(paid.map(x=>String(x.currency||'').toUpperCase()).filter(Boolean))];
-  providers.stripe={connected:true,projectMatched:!selectedProject||matches.length>0,paymentCount:matches.length,successfulPayments:paid.length,totalAmountMinor:total,currency:currencies.length===1?currencies[0]:null,currencies,scope:selectedProject?'selected-project':'tagged-projects'};
+  const statusCounts=Object.entries(matches.reduce((acc,x)=>{const status=String(x.status||'unknown');acc[status]=(acc[status]||0)+1;return acc;},{})).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count);
+  const currencyTotals=Object.entries(paid.reduce((acc,x)=>{const currency=String(x.currency||'unknown').toUpperCase();acc[currency]=(acc[currency]||0)+Number(x.amount_received||x.amount||0);return acc;},{})).map(([currency,amountMinor])=>({currency,amountMinor}));
+  const currencies=[...new Set(matches.map(x=>String(x.currency||'').toUpperCase()).filter(Boolean))];
+  const recentPayments=matches.slice(0,12).map(x=>({id:x.id,status:x.status,amountMinor:Number(x.amount_received||x.amount||0),currency:String(x.currency||'').toUpperCase(),createdAt:x.created?new Date(x.created*1000).toISOString():null,description:x.description||'',customer:x.customer||null}));
+  providers.stripe={connected:true,projectMatched:!selectedProject||matches.length>0,paymentCount:matches.length,successfulPayments:paid.length,totalAmountMinor:currencyTotals.length===1?currencyTotals[0].amountMinor:null,currency:currencies.length===1?currencies[0]:null,currencies,statusCounts,currencyTotals,recentPayments,scope:selectedProject?'selected-project':'tagged-projects',sampleLimit:100};
   await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'stripe']);
  }catch(e){errors.stripe=e.message;}}
  for(const provider of Object.keys(errors))providers[provider].error=errors[provider];
