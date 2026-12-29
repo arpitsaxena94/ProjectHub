@@ -86,28 +86,6 @@ await pool.query("alter table project_tasks add column if not exists external_ke
 await pool.query("create unique index if not exists project_tasks_external_sync_unique on project_tasks(project_id,external_source,external_key) where external_source is not null and external_key is not null");
 app.post('/api/service/v1/sync', createServiceSyncHandler({ pool, token: process.env.PROJECTHUB_API_KEY, ownerId: process.env.PROJECTHUB_SERVICE_OWNER_ID }));
 
-await pool.query(`create table if not exists tumblr_oauth_states (
- state_hash text primary key,
- user_id text not null,
- expires_at timestamptz not null
-)`);
-await pool.query(`create table if not exists tumblr_connections (
- user_id text primary key,
- access_token_encrypted text not null,
- refresh_token_encrypted text,
- expires_at timestamptz,
- account_name text,
- blogs jsonb not null default '[]'::jsonb,
- connected_at timestamptz not null default now(),
- last_checked_at timestamptz
-)`);
-await pool.query(`create table if not exists tumblr_blog_projects (
- user_id text not null,
- blog_identifier text not null,
- project_id uuid not null references projects(id) on delete cascade,
- updated_at timestamptz not null default now(),
- primary key(user_id,blog_identifier)
-)`);
 app.get('/api/integrations/tumblr/callback',asyncRoute(async(req,res)=>{
  const code=clean(req.query.code),state=clean(req.query.state);
  if(!code||!state)return res.redirect('/?tumblr=error');
@@ -279,6 +257,29 @@ await pool.query(`create table if not exists external_integrations (
  primary key(user_id,provider)
 )`);
 await pool.query("alter table external_integrations add column if not exists base_url text");
+await pool.query(`create table if not exists tumblr_oauth_states (
+ state_hash text primary key,
+ user_id text not null,
+ expires_at timestamptz not null
+)`);
+await pool.query(`create table if not exists tumblr_connections (
+ user_id text primary key,
+ access_token_encrypted text not null,
+ refresh_token_encrypted text,
+ expires_at timestamptz,
+ account_name text,
+ blogs jsonb not null default '[]'::jsonb,
+ connected_at timestamptz not null default now(),
+ last_checked_at timestamptz
+)`);
+await pool.query(`create table if not exists tumblr_blog_projects (
+ user_id text not null,
+ blog_identifier text not null,
+ project_id uuid not null references projects(id) on delete cascade,
+ updated_at timestamptz not null default now(),
+ primary key(user_id,blog_identifier)
+)`);
+
 await pool.query(`create table if not exists monitoring_alerts (
  id uuid primary key default gen_random_uuid(),
  user_id text not null,
