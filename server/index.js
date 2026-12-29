@@ -346,7 +346,7 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
   const rows=Array.isArray(payload.results)?payload.results:(Array.isArray(payload)?payload:[]);
   const normalizeProjectName=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
   const matches=selectedProject?rows.filter(x=>normalizeProjectName(x.name)===normalizeProjectName(selectedProject.name)):rows;
-  providers.posthog={connected:true,projects:matches.map(x=>({id:x.id,name:x.name})),projectMatched:!selectedProject||matches.length>0,projectCount:matches.length};
+  providers.posthog={connected:true,account:base.includes('eu.')?'PostHog EU':'PostHog US',projects:matches.map(x=>({id:x.id,name:x.name,createdAt:x.created_at||null,timezone:x.timezone||null})),projectMatched:!selectedProject||matches.length>0,projectCount:matches.length,scope:selectedProject?'selected-project':'all-projects'};
   await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'posthog']);
  }catch(e){errors.posthog=e.message;}}
  if(links.stripe){try{
