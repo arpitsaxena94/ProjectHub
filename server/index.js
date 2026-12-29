@@ -338,9 +338,9 @@ async function externalToken(userId,provider){const q=await pool.query('select t
 function tumblrEncode(value){return encodeURIComponent(String(value)).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());}
 function tumblrOAuthHeader(method,url,extraParams={},token='',tokenSecret=''){
  const consumerKey=process.env.TUMBLR_CLIENT_ID||'',consumerSecret=process.env.TUMBLR_CLIENT_SECRET||'';
- const oauth={oauth_consumer_key:consumerKey,oauth_nonce:randomBytes(16).toString('hex'),oauth_signature_method:'HMAC-SHA1',oauth_timestamp:String(Math.floor(Date.now()/1000)),oauth_version:'1.0'};
+ const oauth={oauth_consumer_key:consumerKey,oauth_nonce:randomBytes(16).toString('hex'),oauth_signature_method:'HMAC-SHA1',oauth_timestamp:String(Math.floor(Date.now()/1000)),oauth_version:'1.0',...extraParams};
  if(token)oauth.oauth_token=token;
- const parsed=new URL(url),params=[...parsed.searchParams.entries(),...Object.entries(extraParams),...Object.entries(oauth)].map(([k,v])=>[tumblrEncode(k),tumblrEncode(v)]).sort((a,b)=>a[0]===b[0]?a[1].localeCompare(b[1]):a[0].localeCompare(b[0]));
+ const parsed=new URL(url),params=[...parsed.searchParams.entries(),...Object.entries(oauth)].map(([k,v])=>[tumblrEncode(k),tumblrEncode(v)]).sort((a,b)=>a[0]===b[0]?a[1].localeCompare(b[1]):a[0].localeCompare(b[0]));
  const normalized=params.map(([k,v])=>k+'='+v).join('&');
  const base=method.toUpperCase()+'&'+tumblrEncode(parsed.origin+parsed.pathname)+'&'+tumblrEncode(normalized);
  const key=tumblrEncode(consumerSecret)+'&'+tumblrEncode(tokenSecret);
