@@ -25,6 +25,10 @@ const pool = LOCAL_MODE ? localDatabase.pool : new Pool({
   idleTimeoutMillis: 30000,
 });
 const localAuthSecret = localDatabase?.localAuthSecret || null;
+await pool.query(`create table if not exists tumblr_page_events (id bigserial primary key, blog_host text not null, page_path text not null, page_title text not null default '', referrer_host text, visitor_id text not null, created_at timestamptz not null default now())`);
+await pool.query('create index if not exists tumblr_page_events_created_idx on tumblr_page_events(created_at desc)');
+await pool.query('create index if not exists tumblr_page_events_blog_path_idx on tumblr_page_events(blog_host,page_path,created_at desc)');
+
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
@@ -107,6 +111,15 @@ app.get('/api/integrations/tumblr/callback',asyncRoute(async(req,res)=>{
  on conflict(user_id) do update set access_token_encrypted=excluded.access_token_encrypted,refresh_token_encrypted=excluded.refresh_token_encrypted,expires_at=null,account_name=excluded.account_name,blogs=excluded.blogs,connected_at=now(),last_checked_at=now()`,
  [pending.rows[0].user_id,encryptGithubToken(accessData.oauth_token),encryptGithubToken(accessData.oauth_token_secret),user.name||user.blogs?.[0]?.name||'Tumblr account',JSON.stringify(blogs)]);
  res.redirect('/?tumblr=connected');
+}));
+// Public, write-only Tumblr page-view collector. No Google Cloud billing or credentials required.
+app.post('/api/public/tumblr/track',asyncRoute(async(req,res)=>{
+ const blogHost=String(req.body?.blogHost||'').toLowerCase().trim(),pageUrl=String(req.body?.pageUrl||''),visitorId=String(req.body?.visitorId||'');
+ if(!/^[a-z0-9.-]{1,180}$/.test(blogHost)||!visitorId||visitorId.length>100||!pageUrl.startsWith('https://'+blogHost+'/'))return res.status(400).json({error:'Invalid tracking payload.'});
+ let page;try{page=new URL(pageUrl);}catch{return res.status(400).json({error:'Invalid page URL.'});}
+ let referrerHost=null;try{if(req.body?.referrer)referrerHost=new URL(String(req.body.referrer)).hostname.slice(0,180);}catch{}
+ await pool.query('insert into tumblr_page_events(blog_host,page_path,page_title,referrer_host,visitor_id) values($1,$2,$3,$4,$5)',[blogHost,(page.pathname+page.search).slice(0,1000),String(req.body?.title||'').slice(0,240),referrerHost,visitorId]);
+ res.status(202).json({ok:true});
 }));
 app.use('/api',auth);
 app.post('/api/integrations/venture-one/sync', createVentureOneSyncHandler({ pool, url: process.env.VENTURE_ONE_SYNC_URL, token: process.env.PROJECTHUB_TO_VENTURE_ONE_API_KEY }));
@@ -455,6 +468,11 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
  const days=[];for(let i=13;i>=0;i--){const d=new Date();d.setUTCHours(0,0,0,0);d.setUTCDate(d.getUTCDate()-i);days.push(d.toISOString().slice(0,10));}
  const empty=()=>days.map(day=>({day,value:0})),dayMap={};days.forEach((day,i)=>dayMap[day]=i);
  const providers={linear:{connected:!!links.linear,openIssues:0,completedIssues:0,updatedIssues:0,points:empty()},stripe:{connected:!!links.stripe,points:empty()},posthog:{connected:!!links.posthog,projectMatched:false,projects:[],points:empty()}};
+ const tumblrStats=await pool.query(`select count(*)::int as pageviews,count(distinct visitor_id)::int as unique_visitors,count(*) filter(where created_at>=now()-interval '14 days')::int as recent_pageviews,count(distinct visitor_id) filter(where created_at>=now()-interval '14 days')::int as recent_visitors from tumblr_page_events where blog_host='arpitsaxena.tumblr.com'`);
+ const tumblrDaily=await pool.query(`select to_char(created_at at time zone 'Asia/Kolkata','YYYY-MM-DD') as day,count(*)::int as value from tumblr_page_events where blog_host='arpitsaxena.tumblr.com' and created_at>=now()-interval '14 days' group by 1 order by 1`);
+ const tumblrPages=await pool.query(`select page_path as path,max(page_title) as title,count(*)::int as views from tumblr_page_events where blog_host='arpitsaxena.tumblr.com' and created_at>=now()-interval '14 days' group by page_path order by views desc limit 10`);
+ const tumblrReferrers=await pool.query(`select coalesce(referrer_host,'Direct') as source,count(*)::int as visits from tumblr_page_events where blog_host='arpitsaxena.tumblr.com' and created_at>=now()-interval '14 days' group by 1 order by visits desc limit 8`);
+ providers.tumblr={connected:true,source:'ProjectHub first-party tracker',pageviews:Number(tumblrStats.rows[0]?.pageviews||0),uniqueVisitors:Number(tumblrStats.rows[0]?.unique_visitors||0),recentPageviews:Number(tumblrStats.rows[0]?.recent_pageviews||0),recentVisitors:Number(tumblrStats.rows[0]?.recent_visitors||0),daily:tumblrDaily.rows.map(x=>({day:x.day,value:Number(x.value)})),topPages:tumblrPages.rows,referrers:tumblrReferrers.rows};
  const errors={};
  if(links.linear){try{
   const token=decryptGithubToken(links.linear.token_encrypted);
