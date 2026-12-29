@@ -325,7 +325,7 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
  const errors={};
  if(links.linear){try{
   const token=decryptGithubToken(links.linear.token_encrypted);
-  const response=await fetch('https://api.linear.app/graphql',{method:'POST',headers:{Authorization:token,'Content-Type':'application/json'},body:JSON.stringify({query:'query { viewer { name } issues(first: 250) { nodes { identifier title updatedAt state { name type } project { name } } } }'})});
+  const response=await fetch('https://api.linear.app/graphql',{method:'POST',headers:{Authorization:token,'Content-Type':'application/json'},body:JSON.stringify({query:'query { viewer { name } issues(first: 250) { nodes { identifier title url updatedAt state { name type } project { name } } } }'})});
   const data=await response.json().catch(()=>({}));if(!response.ok||(data.errors&&data.errors.length))throw new Error('Linear API request failed.');
   const allRows=data.data.issues.nodes||[];
   const normalizeProjectName=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
@@ -333,7 +333,10 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
   const points=empty();for(const item of rows){const i=dayMap[String(item.updatedAt||'').slice(0,10)];if(i!==undefined)points[i].value++;}
   const open=rows.filter(x=>!['completed','cancelled','canceled'].includes(String(x.state?.type||'').toLowerCase()));
   const completed=rows.filter(x=>String(x.state?.type||'').toLowerCase()==='completed');
-  providers.linear={connected:true,account:data.data.viewer?.name||'Linear',totalIssues:rows.length,openIssues:open.length,completedIssues:completed.length,updatedIssues:points.reduce((a,x)=>a+x.value,0),points,projectMatched:!selectedProject||rows.length>0};
+  const cancelled=rows.filter(x=>['cancelled','canceled'].includes(String(x.state?.type||'').toLowerCase()));
+  const statusCounts=Object.entries(rows.reduce((a,x)=>{const key=x.state?.name||'Unassigned';a[key]=(a[key]||0)+1;return a;},{})).map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count);
+  const recentIssues=[...rows].sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||''))).slice(0,8).map(x=>({identifier:x.identifier,title:x.title,url:x.url||null,state:x.state?.name||'Unassigned',updatedAt:x.updatedAt||null}));
+  providers.linear={connected:true,account:data.data.viewer?.name||'Linear',totalIssues:rows.length,openIssues:open.length,completedIssues:completed.length,cancelledIssues:cancelled.length,updatedIssues:points.reduce((a,x)=>a+x.value,0),statusCounts,recentIssues,points,projectMatched:!selectedProject||rows.length>0};
   await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'linear']);
  }catch(e){errors.linear=e.message;}}
  if(links.posthog){try{
