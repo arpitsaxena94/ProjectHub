@@ -389,3 +389,9 @@
 .tumblr-compose textarea{width:100%;resize:vertical;min-height:120px}
 .tumblr-compose input,.tumblr-compose select,.tumblr-blog-row select{width:100%;min-height:42px;border:1px solid var(--border,#e5e7eb);border-radius:9px;padding:8px 10px;background:var(--surface,#fff);color:inherit}
 @media(max-width:600px){.tumblr-blog-row{align-items:stretch;flex-direction:column}.tumblr-blog-row label{min-width:0}.tumblr-blog-row select{max-width:none}}
+
+.tumblr-setup-banner{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px;margin:14px 0;border:1px solid var(--border,#e5e7eb);border-radius:12px;background:var(--surface-2,#f8fafc)}
+.tumblr-setup-banner p{margin:5px 0 0;max-width:650px}
+.tumblr-preview-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0}
+.tumblr-preview-metrics .monitoring-metric{min-width:0}
+@media(max-width:600px){.tumblr-setup-banner{align-items:stretch;flex-direction:column}.tumblr-preview-metrics{grid-template-columns:1fr}}
