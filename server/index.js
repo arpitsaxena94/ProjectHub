@@ -328,7 +328,7 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
   const response=await fetch('https://api.linear.app/graphql',{method:'POST',headers:{Authorization:token,'Content-Type':'application/json'},body:JSON.stringify({query:'query { viewer { name } issues(first: 250) { nodes { identifier title url updatedAt state { name type } project { name } } } }'})});
   const data=await response.json().catch(()=>({}));if(!response.ok||(data.errors&&data.errors.length))throw new Error('Linear API request failed.');
   const allRows=data.data.issues.nodes||[];
-  const normalizeProjectName=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
+  const normalizeProjectName=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').replace(/\bcivilisation\b/g,'civilization').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
   const rows=selectedProject?allRows.filter(x=>normalizeProjectName(x.project?.name)===normalizeProjectName(selectedProject.name)):allRows;
   const points=empty();for(const item of rows){const i=dayMap[String(item.updatedAt||'').slice(0,10)];if(i!==undefined)points[i].value++;}
   const open=rows.filter(x=>!['completed','cancelled','canceled'].includes(String(x.state?.type||'').toLowerCase()));
@@ -344,7 +344,7 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
   const response=await fetch(base+'/api/projects/',{headers:{Authorization:'Bearer '+token,Accept:'application/json'}});
   const payload=await response.json().catch(()=>({}));if(!response.ok)throw new Error(payload.detail||'PostHog project lookup failed.');
   const rows=Array.isArray(payload.results)?payload.results:(Array.isArray(payload)?payload:[]);
-  const normalizeProjectName=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
+  const normalizeProjectName=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').replace(/\bcivilisation\b/g,'civilization').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
   const matches=selectedProject?rows.filter(x=>normalizeProjectName(x.name)===normalizeProjectName(selectedProject.name)):rows;
   const metricProjects=matches.slice(0,8);
   const metricRows=[],metricErrors=[];
