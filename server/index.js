@@ -86,6 +86,51 @@ await pool.query("alter table project_tasks add column if not exists external_ke
 await pool.query("create unique index if not exists project_tasks_external_sync_unique on project_tasks(project_id,external_source,external_key) where external_source is not null and external_key is not null");
 app.post('/api/service/v1/sync', createServiceSyncHandler({ pool, token: process.env.PROJECTHUB_API_KEY, ownerId: process.env.PROJECTHUB_SERVICE_OWNER_ID }));
 
+await pool.query(`create table if not exists tumblr_oauth_states (
+ state_hash text primary key,
+ user_id text not null,
+ expires_at timestamptz not null
+)`);
+await pool.query(`create table if not exists tumblr_connections (
+ user_id text primary key,
+ access_token_encrypted text not null,
+ refresh_token_encrypted text,
+ expires_at timestamptz,
+ account_name text,
+ blogs jsonb not null default '[]'::jsonb,
+ connected_at timestamptz not null default now(),
+ last_checked_at timestamptz
+)`);
+await pool.query(`create table if not exists tumblr_blog_projects (
+ user_id text not null,
+ blog_identifier text not null,
+ project_id uuid not null references projects(id) on delete cascade,
+ updated_at timestamptz not null default now(),
+ primary key(user_id,blog_identifier)
+)`);
+app.get('/api/integrations/tumblr/callback',asyncRoute(async(req,res)=>{
+ const code=clean(req.query.code),state=clean(req.query.state);
+ if(!code||!state)return res.redirect('/?tumblr=error');
+ const hash=createHash('sha256').update(state).digest('hex');
+ const pending=await pool.query('delete from tumblr_oauth_states where state_hash=$1 and expires_at>now() returning user_id',[hash]);
+ if(!pending.rowCount)return res.redirect('/?tumblr=state_error');
+ const clientId=process.env.TUMBLR_CLIENT_ID,clientSecret=process.env.TUMBLR_CLIENT_SECRET;
+ const redirectUri=process.env.TUMBLR_REDIRECT_URI||'https://projecthub-g03j.onrender.com/api/integrations/tumblr/callback';
+ if(!clientId||!clientSecret)return res.redirect('/?tumblr=config_error');
+ const form=new URLSearchParams({grant_type:'authorization_code',code,client_id:clientId,client_secret:clientSecret,redirect_uri:redirectUri});
+ const tokenResponse=await fetch('https://api.tumblr.com/v2/oauth2/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body:form});
+ const tokenData=await tokenResponse.json().catch(()=>({}));
+ if(!tokenResponse.ok||!tokenData.access_token) return res.redirect('/?tumblr=token_error');
+ const infoResponse=await fetch('https://api.tumblr.com/v2/user/info',{headers:{Authorization:'Bearer '+tokenData.access_token,Accept:'application/json','User-Agent':'ProjectHub/1.0'}});
+ const info=await infoResponse.json().catch(()=>({}));
+ if(!infoResponse.ok) return res.redirect('/?tumblr=profile_error');
+ const user=info.response?.user||{},blogs=(user.blogs||[]).map(blog=>({name:blog.name,identifier:blog.name+'.tumblr.com',url:blog.url,title:blog.title||blog.name,posts:Number(blog.posts||0),followers:Number(blog.followers||0)}));
+ await pool.query(`insert into tumblr_connections(user_id,access_token_encrypted,refresh_token_encrypted,expires_at,account_name,blogs,connected_at,last_checked_at)
+ values($1,$2,$3,case when $4::numeric>0 then now()+($4::text||' seconds')::interval else null end,$5,$6::jsonb,now(),now())
+ on conflict(user_id) do update set access_token_encrypted=excluded.access_token_encrypted,refresh_token_encrypted=excluded.refresh_token_encrypted,expires_at=excluded.expires_at,account_name=excluded.account_name,blogs=excluded.blogs,connected_at=now(),last_checked_at=now()`,
+ [pending.rows[0].user_id,encryptGithubToken(tokenData.access_token),tokenData.refresh_token?encryptGithubToken(tokenData.refresh_token):null,Number(tokenData.expires_in||0),user.name||user.blogs?.[0]?.name||'Tumblr account',JSON.stringify(blogs)]);
+ res.redirect('/?tumblr=connected');
+}));
 app.use('/api',auth);
 app.post('/api/integrations/venture-one/sync', createVentureOneSyncHandler({ pool, url: process.env.VENTURE_ONE_SYNC_URL, token: process.env.PROJECTHUB_TO_VENTURE_ONE_API_KEY }));
 await pool.query(`create table if not exists project_budget_transactions (
@@ -286,7 +331,82 @@ async function projectRole(projectId,userId) {
 
 function externalApi(provider,url,token){return fetch(url,{headers:{Authorization:'Bearer '+token,Accept:'application/json','User-Agent':'ProjectHub-Integrations'}}).then(async r=>{const body=await r.json().catch(()=>({}));if(!r.ok){const messages={render:r.status===401?'Render API key is invalid or expired.':r.status===403?'Render denied access to this resource.':body.message||body.error||'Render API request failed.',stripe:r.status===401?'Stripe secret key is invalid or expired.':r.status===403?'Stripe denied access to this resource.':body.error?.message||'Stripe API request failed.',neon:r.status===401?'Neon API key is invalid or expired.':r.status===403?'Neon denied access to this resource.':body.message||body.error||'Neon API request failed.'};const e=new Error(messages[provider]||body.message||body.error?.message||'External API request failed.');e.status=r.status;throw e;}return body;});}
 async function externalToken(userId,provider){const q=await pool.query('select token_encrypted from external_integrations where user_id=$1 and provider=$2',[userId,provider]);if(!q.rowCount)throw Object.assign(new Error(provider.toUpperCase()+' is not connected.'),{status:400});return decryptGithubToken(q.rows[0].token_encrypted);}
-app.get('/api/integrations/status',asyncRoute(async(req,res)=>{const q=await pool.query('select provider,account_label,connected_at,last_checked_at from external_integrations where user_id=$1',[req.userId]);const integrations={render:{connected:false},neon:{connected:false},linear:{connected:false},stripe:{connected:false},posthog:{connected:false}};for(const row of q.rows)integrations[row.provider]={connected:true,account_label:row.account_label,connected_at:row.connected_at,last_checked_at:row.last_checked_at};res.json({integrations});}));
+async function tumblrAccessToken(userId){
+ const q=await pool.query('select access_token_encrypted,refresh_token_encrypted,expires_at from tumblr_connections where user_id=$1',[userId]);
+ if(!q.rowCount)throw Object.assign(new Error('Tumblr is not connected.'),{status:400});
+ const row=q.rows[0];
+ if(row.expires_at&&new Date(row.expires_at).getTime()<Date.now()+60000){
+  if(!row.refresh_token_encrypted)throw Object.assign(new Error('Tumblr session expired. Reconnect Tumblr.'),{status:401});
+  const form=new URLSearchParams({grant_type:'refresh_token',refresh_token:decryptGithubToken(row.refresh_token_encrypted),client_id:process.env.TUMBLR_CLIENT_ID||'',client_secret:process.env.TUMBLR_CLIENT_SECRET||''});
+  const rr=await fetch('https://api.tumblr.com/v2/oauth2/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'},body:form});
+  const data=await rr.json().catch(()=>({}));
+  if(!rr.ok||!data.access_token)throw Object.assign(new Error('Tumblr token refresh failed. Reconnect Tumblr.'),{status:401});
+  await pool.query(`update tumblr_connections set access_token_encrypted=$2,refresh_token_encrypted=coalesce($3,refresh_token_encrypted),expires_at=case when $4::numeric>0 then now()+($4::text||' seconds')::interval else null end where user_id=$1`,[userId,encryptGithubToken(data.access_token),data.refresh_token?encryptGithubToken(data.refresh_token):null,Number(data.expires_in||0)]);
+  return data.access_token;
+ }
+ return decryptGithubToken(row.access_token_encrypted);
+}
+async function tumblrApi(token,path,options={}){
+ const response=await fetch('https://api.tumblr.com/v2'+path,{...options,headers:{Authorization:'Bearer '+token,Accept:'application/json','Content-Type':'application/json','User-Agent':'ProjectHub/1.0',...(options.headers||{})}});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw Object.assign(new Error(data.errors?.[0]?.detail||data.meta?.msg||'Tumblr API request failed ('+response.status+').'),{status:response.status});
+ return data.response||{};
+}
+app.post('/api/integrations/tumblr/connect',asyncRoute(async(req,res)=>{
+ const clientId=process.env.TUMBLR_CLIENT_ID,clientSecret=process.env.TUMBLR_CLIENT_SECRET;
+ if(!clientId||!clientSecret)return res.status(503).json({error:'Tumblr app credentials are not configured on Render yet.'});
+ const state=randomBytes(32).toString('hex'),hash=createHash('sha256').update(state).digest('hex');
+ await pool.query('insert into tumblr_oauth_states(state_hash,user_id,expires_at) values($1,$2,now()+interval \'10 minutes\')',[hash,req.userId]);
+ const redirectUri=process.env.TUMBLR_REDIRECT_URI||'https://projecthub-g03j.onrender.com/api/integrations/tumblr/callback';
+ const params=new URLSearchParams({client_id:clientId,response_type:'code',scope:'basic write offline_access',state,redirect_uri:redirectUri});
+ res.json({authorizationUrl:'https://www.tumblr.com/oauth2/authorize?'+params.toString()});
+}));
+app.get('/api/integrations/tumblr/status',asyncRoute(async(req,res)=>{
+ const q=await pool.query('select account_name,blogs,connected_at,last_checked_at from tumblr_connections where user_id=$1',[req.userId]);
+ res.json({connected:Boolean(q.rowCount),account:q.rows[0]?.account_name||null,blogs:q.rows[0]?.blogs||[],connected_at:q.rows[0]?.connected_at||null,last_checked_at:q.rows[0]?.last_checked_at||null});
+}));
+app.get('/api/integrations/tumblr/blogs',asyncRoute(async(req,res)=>{
+ const token=await tumblrAccessToken(req.userId);
+ const data=await tumblrApi(token,'/user/info');
+ const user=data.user||{},blogs=(user.blogs||[]).map(blog=>({name:blog.name,identifier:blog.name+'.tumblr.com',url:blog.url,title:blog.title||blog.name,posts:Number(blog.posts||0),followers:Number(blog.followers||0)}));
+ await pool.query('update tumblr_connections set blogs=$2::jsonb,account_name=$3,last_checked_at=now() where user_id=$1',[req.userId,JSON.stringify(blogs),user.name||blogs[0]?.name||'Tumblr account']);
+ const mappings=await pool.query('select blog_identifier,project_id from tumblr_blog_projects where user_id=$1',[req.userId]);
+ res.json({account:user.name||null,blogs:blogs.map(b=>({...b,project_id:mappings.rows.find(x=>x.blog_identifier===b.identifier)?.project_id||''}))});
+}));
+app.put('/api/integrations/tumblr/blogs/:blogIdentifier/project',asyncRoute(async(req,res)=>{
+ const identifier=String(req.params.blogIdentifier||'');
+ const projectId=clean(req.body?.project_id);
+ const blogs=await pool.query('select blogs from tumblr_connections where user_id=$1',[req.userId]);
+ if(!blogs.rowCount)return res.status(400).json({error:'Connect Tumblr first.'});
+ if(!(blogs.rows[0].blogs||[]).some(b=>b.identifier===identifier))return res.status(404).json({error:'Tumblr blog not found on this account.'});
+ if(!projectId){await pool.query('delete from tumblr_blog_projects where user_id=$1 and blog_identifier=$2',[req.userId,identifier]);return res.json({mapped:false});}
+ const project=await pool.query('select id from projects where id=$1 and owner_id=$2',[projectId,req.userId]);
+ if(!project.rowCount)return res.status(404).json({error:'Project not found in your workspace.'});
+ await pool.query('insert into tumblr_blog_projects(user_id,blog_identifier,project_id) values($1,$2,$3) on conflict(user_id,blog_identifier) do update set project_id=excluded.project_id,updated_at=now()',[req.userId,identifier,projectId]);
+ res.json({mapped:true,project_id:projectId});
+}));
+app.get('/api/integrations/tumblr/posts',asyncRoute(async(req,res)=>{
+ const blog=clean(req.query.blog);
+ if(!blog||!/^[A-Za-z0-9.-]+$/.test(blog))return res.status(400).json({error:'Choose a valid Tumblr blog.'});
+ const token=await tumblrAccessToken(req.userId),data=await tumblrApi(token,'/blog/'+encodeURIComponent(blog)+'/posts?limit=20');
+ const rows=(data.posts||[]).map(p=>({id:p.id,id_string:p.id_string||String(p.id),type:p.type,state:p.state||'published',date:p.date||null,timestamp:p.timestamp||null,post_url:p.post_url||null,summary:p.summary||p.trail?.[0]?.content?.[0]?.text||p.caption||'',note_count:Number(p.note_count||0),tags:p.tags||[]}));
+ const info=await tumblrApi(token,'/blog/'+encodeURIComponent(blog)+'/info');
+ res.json({posts:rows,total_posts:Number(info.blog?.posts||data.total_posts||0),followers:Number(info.blog?.followers||0),blog_title:info.blog?.title||blog,url:info.blog?.url||null});
+}));
+app.post('/api/integrations/tumblr/posts',asyncRoute(async(req,res)=>{
+ const blog=clean(req.body?.blog),text=String(req.body?.text||'').trim(),tags=Array.isArray(req.body?.tags)?req.body.tags.map(x=>String(x).trim()).filter(Boolean).slice(0,30):[],state=['published','draft','queue','private'].includes(req.body?.state)?req.body.state:'draft';
+ if(!blog||!/^[A-Za-z0-9.-]+$/.test(blog)||!text||text.length>10000)return res.status(400).json({error:'Choose a blog and enter post text (max 10,000 characters).'});
+ const token=await tumblrAccessToken(req.userId);
+ const result=await tumblrApi(token,'/blog/'+encodeURIComponent(blog)+'/posts',{method:'POST',body:JSON.stringify({content:[{type:'text',text}],tags:tags.join(','),state})});
+ await pool.query('update tumblr_connections set last_checked_at=now() where user_id=$1',[req.userId]);
+ res.status(201).json({post:result,created:true});
+}));
+app.delete('/api/integrations/tumblr',asyncRoute(async(req,res)=>{
+ await pool.query('delete from tumblr_connections where user_id=$1',[req.userId]);
+ await pool.query('delete from tumblr_oauth_states where user_id=$1',[req.userId]);
+ res.json({disconnected:true});
+}));
+app.get('/api/integrations/status',asyncRoute(async(req,res)=>{const q=await pool.query('select provider,account_label,connected_at,last_checked_at from external_integrations where user_id=$1',[req.userId]);const integrations={render:{connected:false},neon:{connected:false},linear:{connected:false},stripe:{connected:false},posthog:{connected:false},tumblr:{connected:false}};for(const row of q.rows)integrations[row.provider]={connected:true,account_label:row.account_label,connected_at:row.connected_at,last_checked_at:row.last_checked_at};res.json({integrations});}));
 app.post('/api/integrations/:provider/connect',asyncRoute(async(req,res)=>{const provider=String(req.params.provider||'').toLowerCase();if(!['render','neon','linear','stripe','posthog'].includes(provider))return res.status(400).json({error:'Unsupported integration provider.'});const token=clean(req.body?.token);if(!token||token.length<20)return res.status(400).json({error:'Paste a valid '+provider.toUpperCase()+' API key.'});let label='Connected account',baseUrl=null;try{
  if(provider==='render'){const data=await externalApi('render','https://api.render.com/v1/services?limit=1',token);if(!Array.isArray(data))throw new Error('Unexpected Render services response.');label='Render workspace';}
  else if(provider==='neon'){const data=await externalApi('neon','https://console.neon.tech/api/v2/projects?limit=1',token);if(!Array.isArray(data.projects))throw new Error('Unexpected Neon projects response.');label='Neon account';}
