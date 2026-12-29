@@ -347,20 +347,22 @@ app.get('/api/integrations/analytics',asyncRoute(async(req,res)=>{
   const normalizeProjectName=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/[_-]+/g,' ').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
   const matches=selectedProject?rows.filter(x=>normalizeProjectName(x.name)===normalizeProjectName(selectedProject.name)):rows;
   const metricProjects=matches.slice(0,8);
-  const metricRows=[];
+  const metricRows=[],metricErrors=[];
   for(const project of metricProjects){
-   const queryPostHog=async(name,sql)=>{const result=await fetch(base+'/api/projects/'+encodeURIComponent(project.id)+'/query/',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({query:{kind:'HogQLQuery',query:sql},name,refresh:'force_blocking'})});const body=await result.json().catch(()=>({}));if(!result.ok)throw new Error(body.detail||body.error||'PostHog analytics query failed ('+result.status+').');return body.results||[];};
-   const [totals,daily,topEvents]=await Promise.all([
-    queryPostHog('ProjectHub 14-day product analytics',"SELECT count() AS events, uniq(distinct_id) AS active_users, countIf(event = '$pageview') AS pageviews, countIf(event = '$exception') AS exceptions FROM events WHERE timestamp >= now() - INTERVAL 14 DAY"),
-    queryPostHog('ProjectHub daily event trend',"SELECT toDate(timestamp) AS day, count() AS events FROM events WHERE timestamp >= now() - INTERVAL 14 DAY GROUP BY day ORDER BY day"),
-    queryPostHog('ProjectHub top events',"SELECT event, count() AS total FROM events WHERE timestamp >= now() - INTERVAL 14 DAY GROUP BY event ORDER BY total DESC LIMIT 5")
-   ]);
-   const t=totals[0]||[];
-   metricRows.push({projectId:project.id,projectName:project.name,events:Number(t[0]||0),activeUsers:Number(t[1]||0),pageviews:Number(t[2]||0),exceptions:Number(t[3]||0),daily:daily.map(x=>({day:String(x[0]||'').slice(0,10),value:Number(x[1]||0)})),topEvents:topEvents.map(x=>({name:String(x[0]||'Unknown'),count:Number(x[1]||0)}))});
+   try{
+    const queryPostHog=async(name,sql)=>{const result=await fetch(base+'/api/projects/'+encodeURIComponent(project.id)+'/query/',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({query:{kind:'HogQLQuery',query:sql},name})});const body=await result.json().catch(()=>({}));if(!result.ok)throw new Error(body.detail||body.error||'PostHog analytics query failed ('+result.status+').');return body.results||[];};
+    const [totals,daily,topEvents]=await Promise.all([
+     queryPostHog('ProjectHub 14-day product analytics',"SELECT count() AS events, uniq(distinct_id) AS active_users, countIf(event = '$pageview') AS pageviews, countIf(event = '$exception') AS exceptions FROM events WHERE timestamp >= now() - INTERVAL 14 DAY"),
+     queryPostHog('ProjectHub daily event trend',"SELECT toDate(timestamp) AS day, count() AS events FROM events WHERE timestamp >= now() - INTERVAL 14 DAY GROUP BY day ORDER BY day"),
+     queryPostHog('ProjectHub top events',"SELECT event, count() AS total FROM events WHERE timestamp >= now() - INTERVAL 14 DAY GROUP BY event ORDER BY total DESC LIMIT 5")
+    ]);
+    const t=totals[0]||[];
+    metricRows.push({projectId:project.id,projectName:project.name,events:Number(t[0]||0),activeUsers:Number(t[1]||0),pageviews:Number(t[2]||0),exceptions:Number(t[3]||0),daily:daily.map(x=>({day:String(x[0]||'').slice(0,10),value:Number(x[1]||0)})),topEvents:topEvents.map(x=>({name:String(x[0]||'Unknown'),count:Number(x[1]||0)}))});
+   }catch(error){metricErrors.push({projectId:project.id,projectName:project.name,error:error.message});}
   }
   const aggregateDaily={};for(const row of metricRows)for(const point of row.daily)aggregateDaily[point.day]=(aggregateDaily[point.day]||0)+point.value;
   const eventTotals={};for(const row of metricRows)for(const event of row.topEvents)eventTotals[event.name]=(eventTotals[event.name]||0)+event.count;
-  providers.posthog={connected:true,account:base.includes('eu.')?'PostHog EU':'PostHog US',projects:matches.map(x=>({id:x.id,name:x.name,createdAt:x.created_at||null,timezone:x.timezone||null})),projectMatched:!selectedProject||matches.length>0,projectCount:matches.length,scope:selectedProject?'selected-project':'all-projects',metrics:{events:metricRows.reduce((a,x)=>a+x.events,0),activeUsers:metricRows.reduce((a,x)=>a+x.activeUsers,0),pageviews:metricRows.reduce((a,x)=>a+x.pageviews,0),exceptions:metricRows.reduce((a,x)=>a+x.exceptions,0),daily:Object.entries(aggregateDaily).sort((a,b)=>a[0].localeCompare(b[0])).map(([day,value])=>({day,value})),topEvents:Object.entries(eventTotals).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([name,count])=>({name,count})),queriedProjects:metricRows.length,limited:matches.length>metricRows.length}};
+  providers.posthog={connected:true,account:base.includes('eu.')?'PostHog EU':'PostHog US',projects:matches.map(x=>({id:x.id,name:x.name,createdAt:x.created_at||null,timezone:x.timezone||null})),projectMatched:!selectedProject||matches.length>0,projectCount:matches.length,scope:selectedProject?'selected-project':'all-projects',metrics:{events:metricRows.reduce((a,x)=>a+x.events,0),activeUsers:metricRows.reduce((a,x)=>a+x.activeUsers,0),pageviews:metricRows.reduce((a,x)=>a+x.pageviews,0),exceptions:metricRows.reduce((a,x)=>a+x.exceptions,0),daily:Object.entries(aggregateDaily).sort((a,b)=>a[0].localeCompare(b[0])).map(([day,value])=>({day,value})),topEvents:Object.entries(eventTotals).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([name,count])=>({name,count})),queriedProjects:metricRows.length,failedProjects:metricErrors.length,projectErrors:metricErrors,limited:matches.length>metricRows.length+metricErrors.length}};
   await pool.query('update external_integrations set last_checked_at=now() where user_id=$1 and provider=$2',[req.userId,'posthog']);
  }catch(e){errors.posthog=e.message;}}
  if(links.stripe){try{
