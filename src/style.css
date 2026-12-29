@@ -364,3 +364,8 @@
 .dashboard-lower-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:15px;align-items:stretch}
 .dashboard-lower-grid>.panel{height:100%;margin:0;min-width:0}
 @media(max-width:720px){.widget-picker{grid-template-columns:1fr}.dashboard-lower-grid{grid-template-columns:1fr}}
+
+/* Project-wise connector analytics filter */
+.analytics-project-filter{display:grid;grid-template-columns:1fr;gap:6px;max-width:100%;margin:0 0 16px;padding:12px 14px;border:1px solid var(--border,#e7eaf0);border-radius:12px;background:var(--surface-soft,#f8fafc)}
+.analytics-project-filter label{font-size:11px;font-weight:700;color:var(--muted,#697386)}
+.analytics-project-filter select{width:100%;min-width:0;padding:11px 12px;border:1px solid var(--border,#dfe3eb);border-radius:9px;background:var(--surface,#fff);color:var(--text,#202938);font:inherit;font-size:13px}
