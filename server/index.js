@@ -28,6 +28,26 @@ const localAuthSecret = localDatabase?.localAuthSecret || null;
 await pool.query(`create table if not exists tumblr_page_events (id bigserial primary key, blog_host text not null, page_path text not null, page_title text not null default '', referrer_host text, visitor_id text not null, created_at timestamptz not null default now())`);
 await pool.query('create index if not exists tumblr_page_events_created_idx on tumblr_page_events(created_at desc)');
 await pool.query('create index if not exists tumblr_page_events_blog_path_idx on tumblr_page_events(blog_host,page_path,created_at desc)');
+await pool.query(`create table if not exists market_research (
+ id uuid primary key default gen_random_uuid(),
+ owner_id text not null,
+ project_id uuid references projects(id) on delete set null,
+ title varchar(180) not null,
+ industry varchar(120) not null default '',
+ research_type varchar(24) not null default 'market' check (research_type in ('market','competitor','customer','trend','opportunity','other')),
+ competitor varchar(180) not null default '',
+ target_audience varchar(180) not null default '',
+ source_url text not null default '',
+ findings text not null default '',
+ opportunities text not null default '',
+ status varchar(20) not null default 'in_progress' check (status in ('planned','in_progress','completed','archived')),
+ research_date date,
+ created_at timestamptz not null default now(),
+ updated_at timestamptz not null default now()
+)`);
+await pool.query('create index if not exists market_research_owner_date_idx on market_research(owner_id,research_date desc,created_at desc)');
+await pool.query('create index if not exists market_research_project_idx on market_research(project_id,research_date desc)');
+
 
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
@@ -122,6 +142,46 @@ app.post('/api/public/tumblr/track',asyncRoute(async(req,res)=>{
  res.status(202).json({ok:true});
 }));
 app.use('/api',auth);
+app.get('/api/market-research',asyncRoute(async(req,res)=>{
+ const projectId=clean(req.query.project_id);
+ let q;
+ if(projectId==='central')q=await pool.query(`select r.*,null::text as project_name from market_research r where r.owner_id=$1 and r.project_id is null order by r.research_date desc nulls last,r.updated_at desc`,[req.userId]);
+ else if(projectId){
+  const role=await projectRole(projectId,req.userId);if(!role)return res.status(404).json({error:'Project not found.'});
+  q=await pool.query(`select r.*,p.name as project_name from market_research r left join projects p on p.id=r.project_id where r.owner_id=$1 and r.project_id=$2 order by r.research_date desc nulls last,r.updated_at desc`,[req.userId,projectId]);
+ } else q=await pool.query(`select r.*,p.name as project_name from market_research r left join projects p on p.id=r.project_id where r.owner_id=$1 order by r.research_date desc nulls last,r.updated_at desc`,[req.userId]);
+ res.json({items:q.rows});
+}));
+app.post('/api/market-research',asyncRoute(async(req,res)=>{
+ const b=req.body||{},title=clean(b.title),projectId=clean(b.project_id),type=clean(b.research_type)||'market',status=clean(b.status)||'in_progress',source=clean(b.source_url)||'';
+ if(!title)return res.status(400).json({error:'Research title is required.'});
+ if(title.length>180)return res.status(400).json({error:'Research title must be 180 characters or fewer.'});
+ if(!['market','competitor','customer','trend','opportunity','other'].includes(type))return res.status(400).json({error:'Choose a valid research type.'});
+ if(!['planned','in_progress','completed','archived'].includes(status))return res.status(400).json({error:'Choose a valid research status.'});
+ if(source){let parsed;try{parsed=new URL(source);}catch{}if(!parsed||!['http:','https:'].includes(parsed.protocol))return res.status(400).json({error:'Source URL must start with http:// or https://.'});}
+ if(projectId&&!await projectRole(projectId,req.userId))return res.status(404).json({error:'Project not found.'});
+ const q=await pool.query(`insert into market_research(owner_id,project_id,title,industry,research_type,competitor,target_audience,source_url,findings,opportunities,status,research_date)
+ values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning *`,[req.userId,projectId,title,String(b.industry||'').slice(0,120),type,String(b.competitor||'').slice(0,180),String(b.target_audience||'').slice(0,180),source,String(b.findings||''),String(b.opportunities||''),status,b.research_date||null]);
+ res.status(201).json({item:q.rows[0]});
+}));
+app.put('/api/market-research/:id',asyncRoute(async(req,res)=>{
+ const b=req.body||{},title=clean(b.title),projectId=clean(b.project_id),type=clean(b.research_type)||'market',status=clean(b.status)||'in_progress',source=clean(b.source_url)||'';
+ if(!title)return res.status(400).json({error:'Research title is required.'});
+ if(title.length>180)return res.status(400).json({error:'Research title must be 180 characters or fewer.'});
+ if(!['market','competitor','customer','trend','opportunity','other'].includes(type)||!['planned','in_progress','completed','archived'].includes(status))return res.status(400).json({error:'Choose a valid research type and status.'});
+ if(source){let parsed;try{parsed=new URL(source);}catch{}if(!parsed||!['http:','https:'].includes(parsed.protocol))return res.status(400).json({error:'Source URL must start with http:// or https://.'});}
+ if(projectId&&!await projectRole(projectId,req.userId))return res.status(404).json({error:'Project not found.'});
+ const q=await pool.query(`update market_research set project_id=$3,title=$4,industry=$5,research_type=$6,competitor=$7,target_audience=$8,source_url=$9,findings=$10,opportunities=$11,status=$12,research_date=$13,updated_at=now()
+ where id=$1 and owner_id=$2 returning *`,[req.params.id,req.userId,projectId,title,String(b.industry||'').slice(0,120),type,String(b.competitor||'').slice(0,180),String(b.target_audience||'').slice(0,180),source,String(b.findings||''),String(b.opportunities||''),status,b.research_date||null]);
+ if(!q.rowCount)return res.status(404).json({error:'Research record not found.'});
+ res.json({item:q.rows[0]});
+}));
+app.delete('/api/market-research/:id',asyncRoute(async(req,res)=>{
+ const q=await pool.query('delete from market_research where id=$1 and owner_id=$2 returning id',[req.params.id,req.userId]);
+ if(!q.rowCount)return res.status(404).json({error:'Research record not found.'});
+ res.json({deleted:true});
+}));
+
 app.post('/api/integrations/venture-one/sync', createVentureOneSyncHandler({ pool, url: process.env.VENTURE_ONE_SYNC_URL, token: process.env.PROJECTHUB_TO_VENTURE_ONE_API_KEY }));
 await pool.query(`create table if not exists project_budget_transactions (
  id uuid primary key default gen_random_uuid(),
