@@ -342,9 +342,12 @@ function ProjectCard({p,onOpen,onDelete}){return <article className="project-car
 const taskStages=[['todo','To do'],['in_progress','In progress'],['review','In review'],['done','Done'],['cancelled','Cancelled']];
 function TaskBoard({tasks,projects,onChange,onEdit,onDelete}){
  const [dragged,setDragged]=useState(null);
+ const [taskSearch,setTaskSearch]=useState('');
  const today=new Date().toLocaleDateString('en-CA');
- return <div className="kanban-board">{taskStages.map(([status,label])=>{
-  const items=tasks.filter(t=>t.status===status);
+ const normalizedSearch=taskSearch.trim().toLowerCase();
+ const visibleTasks=normalizedSearch?tasks.filter(t=>[t.title,t.description,t.status,t.priority,projects.find(p=>p.id===t.project_id)?.name].some(value=>String(value||'').toLowerCase().includes(normalizedSearch))):tasks;
+ return <><div className="task-toolbar"><div className="search"><Search size={17}/><input type="search" value={taskSearch} onChange={e=>setTaskSearch(e.target.value)} placeholder="Search tasks, projects, status…" aria-label="Search tasks"/></div><span className="muted task-search-count">{visibleTasks.length} of {tasks.length} tasks</span></div><div className="kanban-board">{taskStages.map(([status,label])=>{
+  const items=visibleTasks.filter(t=>t.status===status);
   return <section className="kanban-column" key={status} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(dragged&&dragged.status!==status)onChange(dragged.id,status);setDragged(null);}}>
    <div className="kanban-head"><div><span className={'stage-dot '+status}/><b>{label}</b></div><span className="stage-count">{items.length}</span></div>
    <div className="kanban-cards">{items.map(t=>{
@@ -359,7 +362,7 @@ function TaskBoard({tasks,projects,onChange,onEdit,onDelete}){
     </article>;
    })}{!items.length&&<div className="kanban-empty">Drop tasks here</div>}</div>
   </section>;
- })}</div>;
+ })}</div></>;
 }
 function TaskList({tasks,projects,onChange,onEdit,onDelete}){if(!tasks.length)return <p className="empty-inline">No tasks yet.</p>;return <div className="task-list">{tasks.map(t=><div className="task-row" key={t.id}><button className={'task-check '+(t.status==='done'?'checked':'')} onClick={()=>onChange(t.id,t.status==='done'?'todo':'done')} title="Toggle completion"><CheckSquare size={16}/></button><div className="task-main"><b className={t.status==='done'?'completed':''}>{t.title}</b><small>{projects.find(p=>p.id===t.project_id)?.name||'Project'} · {t.due_date?'Due '+new Date(t.due_date).toLocaleDateString():'No due date'} · {(t.status||'todo').replace('_',' ')}</small>{t.manual_verified&&<small className="manual-verified-inline">Manual verified · automated tests skipped</small>}</div><span className={'priority '+(t.priority||'medium')}>{t.priority||'medium'}</span><button className="icon-btn" onClick={()=>onEdit(t)} title="Edit task"><Pencil size={15}/></button><button className="icon-btn" onClick={()=>onDelete(t.id)} title="Delete task"><Trash2 size={15}/></button></div>)}</div>}
 function ActivityList({items,projects}){if(!items.length)return <p className="empty-inline">Activity will appear here as you work.</p>;return <div className="activity-list">{items.map(a=><div className="activity-row" key={a.id}><span className="activity-dot"><Activity size={13}/></span><div><b>{a.action||'Updated workspace'}</b><small>{projects.find(p=>p.id===a.project_id)?.name||'Project'} · {new Date(a.created_at).toLocaleString()}</small></div></div>)}</div>}
