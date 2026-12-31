@@ -89,3 +89,24 @@ create table if not exists task_dependencies (
  unique(predecessor_task_id,successor_task_id)
 );
 create index if not exists task_dependencies_project_idx on task_dependencies(project_id);
+
+
+create table if not exists market_research (
+ id uuid primary key default gen_random_uuid(),
+ owner_id text not null,
+ project_id uuid references projects(id) on delete set null,
+ title varchar(180) not null,
+ industry varchar(120) not null default '',
+ research_type varchar(24) not null default 'market' check (research_type in ('market','competitor','customer','trend','opportunity','other')),
+ competitor varchar(180) not null default '',
+ target_audience varchar(180) not null default '',
+ source_url text not null default '',
+ findings text not null default '',
+ opportunities text not null default '',
+ status varchar(20) not null default 'in_progress' check (status in ('planned','in_progress','completed','archived')),
+ research_date date,
+ created_at timestamptz not null default now(),
+ updated_at timestamptz not null default now()
+);
+create index if not exists market_research_owner_date_idx on market_research(owner_id,research_date desc,created_at desc);
+create index if not exists market_research_project_idx on market_research(project_id,research_date desc);
