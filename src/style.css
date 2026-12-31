@@ -447,3 +447,19 @@
 .market-research-page .empty-state p{max-width:440px;margin:0 0 6px;font-size:12px}
 @media(max-width:900px){.market-research-filter-row{grid-template-columns:repeat(2,minmax(0,1fr))}.market-research-list{grid-template-columns:1fr}}
 @media(max-width:600px){.market-research-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.market-research-filter-row,.market-form-grid{grid-template-columns:1fr}.market-research-page>.page-heading{align-items:flex-start;gap:12px;flex-direction:column}.market-research-page .page-heading-actions{width:100%}.market-research-page .page-heading-actions button{flex:1}.market-card-top{flex-direction:column}.market-card-actions{justify-content:flex-start}.market-card-actions a{width:100%;margin-bottom:3px}}
+
+
+/* Bottle World production launch celebration */
+.launch-celebration-banner{position:relative;display:flex;align-items:center;justify-content:space-between;gap:18px;overflow:hidden;margin:0 0 18px;padding:22px 24px;border:1px solid rgba(245,183,65,.42);border-radius:18px;background:linear-gradient(112deg,rgba(103,67,190,.16),rgba(245,183,65,.17) 48%,rgba(28,156,119,.13));box-shadow:0 10px 28px rgba(30,25,70,.08);animation:launch-banner-glow 3.2s ease-in-out infinite}
+.launch-celebration-banner:after{content:"";position:absolute;inset:-80% -30%;pointer-events:none;background:linear-gradient(105deg,transparent 42%,rgba(255,255,255,.18) 50%,transparent 58%);transform:translateX(-55%);animation:launch-banner-shine 5s ease-in-out infinite}
+.launch-celebration-spark{font-size:clamp(26px,4vw,42px);white-space:nowrap;animation:launch-spark-pop 2.4s ease-in-out infinite}
+.launch-celebration-copy{flex:1;min-width:0;position:relative;z-index:1}
+.launch-celebration-kicker{font-size:10px;font-weight:800;letter-spacing:.14em;color:var(--accent)}
+.launch-celebration-copy h2{margin:5px 0 3px;font-size:clamp(20px,2.4vw,27px);line-height:1.15}
+.launch-celebration-copy p{margin:0;color:var(--muted);font-size:13px}
+.launch-celebration-link{position:relative;z-index:1;display:inline-flex;align-items:center;gap:7px;flex-shrink:0;padding:10px 14px;border-radius:10px;background:var(--accent);color:#fff;text-decoration:none;font-size:13px;font-weight:700}
+@keyframes launch-banner-glow{0%,100%{box-shadow:0 8px 24px rgba(30,25,70,.07)}50%{box-shadow:0 12px 34px rgba(180,130,40,.2)}}
+@keyframes launch-banner-shine{0%,65%{transform:translateX(-65%)}100%{transform:translateX(65%)}}
+@keyframes launch-spark-pop{0%,100%{transform:scale(1)}50%{transform:scale(1.09)}}
+@media(max-width:640px){.launch-celebration-banner{align-items:flex-start;flex-wrap:wrap;padding:17px}.launch-celebration-spark{font-size:28px}.launch-celebration-copy{flex-basis:calc(100% - 54px)}.launch-celebration-link{margin-left:48px}}
+@media(prefers-reduced-motion:reduce){.launch-celebration-banner,.launch-celebration-banner:after,.launch-celebration-spark{animation:none}}
