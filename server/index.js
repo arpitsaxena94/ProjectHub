@@ -167,6 +167,7 @@ app.post('/api/market-research',asyncRoute(async(req,res)=>{
 app.put('/api/market-research/:id',asyncRoute(async(req,res)=>{
  const b=req.body||{},title=clean(b.title),projectId=clean(b.project_id),type=clean(b.research_type)||'market',status=clean(b.status)||'in_progress',source=clean(b.source_url)||'';
  if(!title)return res.status(400).json({error:'Research title is required.'});
+ if(title.length>180)return res.status(400).json({error:'Research title must be 180 characters or fewer.'});
  if(!['market','competitor','customer','trend','opportunity','other'].includes(type)||!['planned','in_progress','completed','archived'].includes(status))return res.status(400).json({error:'Choose a valid research type and status.'});
  if(source){let parsed;try{parsed=new URL(source);}catch{}if(!parsed||!['http:','https:'].includes(parsed.protocol))return res.status(400).json({error:'Source URL must start with http:// or https://.'});}
  if(projectId&&!await projectRole(projectId,req.userId))return res.status(404).json({error:'Project not found.'});
