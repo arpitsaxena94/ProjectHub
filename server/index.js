@@ -158,7 +158,7 @@ app.post('/api/market-research',asyncRoute(async(req,res)=>{
  if(title.length>180)return res.status(400).json({error:'Research title must be 180 characters or fewer.'});
  if(!['market','competitor','customer','trend','opportunity','other'].includes(type))return res.status(400).json({error:'Choose a valid research type.'});
  if(!['planned','in_progress','completed','archived'].includes(status))return res.status(400).json({error:'Choose a valid research status.'});
- if(source&&!/^https?:\\/\\/[^\\s]+$/i.test(source))return res.status(400).json({error:'Source URL must start with http:// or https://.'});
+ if(source){let parsed;try{parsed=new URL(source);}catch{}if(!parsed||!['http:','https:'].includes(parsed.protocol))return res.status(400).json({error:'Source URL must start with http:// or https://.'});}
  if(projectId&&!await projectRole(projectId,req.userId))return res.status(404).json({error:'Project not found.'});
  const q=await pool.query(`insert into market_research(owner_id,project_id,title,industry,research_type,competitor,target_audience,source_url,findings,opportunities,status,research_date)
  values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning *`,[req.userId,projectId,title,String(b.industry||'').slice(0,120),type,String(b.competitor||'').slice(0,180),String(b.target_audience||'').slice(0,180),source,String(b.findings||''),String(b.opportunities||''),status,b.research_date||null]);
@@ -168,7 +168,7 @@ app.put('/api/market-research/:id',asyncRoute(async(req,res)=>{
  const b=req.body||{},title=clean(b.title),projectId=clean(b.project_id),type=clean(b.research_type)||'market',status=clean(b.status)||'in_progress',source=clean(b.source_url)||'';
  if(!title)return res.status(400).json({error:'Research title is required.'});
  if(!['market','competitor','customer','trend','opportunity','other'].includes(type)||!['planned','in_progress','completed','archived'].includes(status))return res.status(400).json({error:'Choose a valid research type and status.'});
- if(source&&!/^https?:\\/\\/[^\\s]+$/i.test(source))return res.status(400).json({error:'Source URL must start with http:// or https://.'});
+ if(source){let parsed;try{parsed=new URL(source);}catch{}if(!parsed||!['http:','https:'].includes(parsed.protocol))return res.status(400).json({error:'Source URL must start with http:// or https://.'});}
  if(projectId&&!await projectRole(projectId,req.userId))return res.status(404).json({error:'Project not found.'});
  const q=await pool.query(`update market_research set project_id=$3,title=$4,industry=$5,research_type=$6,competitor=$7,target_audience=$8,source_url=$9,findings=$10,opportunities=$11,status=$12,research_date=$13,updated_at=now()
  where id=$1 and owner_id=$2 returning *`,[req.params.id,req.userId,projectId,title,String(b.industry||'').slice(0,120),type,String(b.competitor||'').slice(0,180),String(b.target_audience||'').slice(0,180),source,String(b.findings||''),String(b.opportunities||''),status,b.research_date||null]);
