@@ -1,5 +1,5 @@
 import React from 'react';
-import { Monitor, Smartphone, Wifi, RadioTower, AlertTriangle, Activity, ShieldCheck, Router, SignalZero, RefreshCw } from 'lucide-react';
+import { Monitor, Smartphone, Wifi, RadioTower, AlertTriangle, Activity, ShieldCheck } from 'lucide-react';
 
 const metrics = [
   { label: 'Failed WLAN sessions', value: '233', note: 'Reported over approximately 3 days', icon: AlertTriangle, tone: 'warning' },
